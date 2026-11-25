@@ -1,7 +1,11 @@
 indent-width = 2
 line-length = 90
 target-version = "py310"
+# Generated from the Rust protocol schema (`uv run datamodel-codegen`).
+extend-exclude = ["bot/viz/_protocol_gen.py"]
 lint.select = ["ALL"]
+# COM812 conflicts with `ruff format`; CPY001 would demand a copyright header per file.
+lint.ignore = ["COM812", "CPY001"]
 
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
@@ -37,3 +41,9 @@ fixture-parentheses = true
 [lint.flake8-type-checking]
 exempt-modules = ["typing", "typing_extensions"]
 runtime-evaluated-decorators = ["pydantic.dataclasses.dataclass"]
+
+[lint.per-file-ignores]
+# pytest uses bare asserts, and tests compare against literal expected values.
+"**/tests/*.py" = ["S101", "PLR2004"]
+# The `--check` report and model warnings are command-line output.
+"bot/viz/app.py" = ["T201"]

@@ -1,0 +1,37 @@
+[project]
+name = "bot-viz"
+version = "0.1.0"
+description = "Viser viewer for the bot joint stream"
+requires-python = ">=3.11"
+dependencies = [
+  "viser>=1.1",
+  "pyzmq>=26",
+  "numpy>=2",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "datamodel-code-generator>=0.102"]
+
+[tool.uv]
+# Not an installable package: uv only manages the environment. Run from the repo
+# root so `bot.viz` (a namespace package next to the Rust sources) is importable.
+package = false
+
+# `uv run datamodel-codegen`: regenerate the wire types from the schema that Rust writes
+# (bot/kits/visualization/protocol.rs is the source of truth).
+[tool.datamodel-codegen]
+input = "bot/kits/visualization/protocol.schema.json"
+input-file-type = "jsonschema"
+output = "bot/viz/_protocol_gen.py"
+output-model-type = "msgspec.Struct"
+target-python-version = "3.11"
+use-title-as-name = true
+use-schema-description = true
+disable-timestamp = true
+formatters = ["ruff-format"]
+custom-file-header = """# Generated from bot/kits/visualization/protocol.schema.json; do not edit.
+# Regenerate: `UPDATE_SCHEMA=1 cargo test --test protocol && uv run datamodel-codegen`."""
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["bot/viz/tests"]

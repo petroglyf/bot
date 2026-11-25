@@ -48,5 +48,5 @@ pub mod entry;
 pub mod ffi;
 pub mod schema;
 
-pub use entry::{Entry, EntryHeader, ReadGuard, Schema, WriteGuard, Writer};
+pub use entry::{Entry, EntryHeader, ReadGuard, Schema, WriteGuard, Writer, WriterBusy};
 pub use schema::{Clock, JointFrame, Target};

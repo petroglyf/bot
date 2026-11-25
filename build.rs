@@ -1,46 +1,22 @@
-//! Build script:
-//!
-//! 1. Generates Rust code from the `FlatBuffers` schemas (requires `flatc`:
-//!    `brew install flatbuffers`).
-//! 2. Registers every `pub struct` in `src/ledger/schema/*.rs` as a ledger schema:
-//!    writes a size table for Rust and generates `include/ledger.h` for C++ via cbindgen.
+//! Build script: registers every `pub struct` in `bot/ledger/schema/*.rs` as a ledger
+//! schema. It writes a size table for Rust and generates `include/ledger.h` for C++ via
+//! cbindgen.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::process::Command;
 
-const SCHEMA_DIR: &str = "src/ledger/schema";
+const SCHEMA_DIR: &str = "bot/ledger/schema";
 const LEDGER_HEADER: &str = "include/ledger.h";
 
 fn main() {
-    generate_flatbuffers();
     generate_ledger();
-}
-
-fn generate_flatbuffers() {
-    let schemas = &["flatbufs/rpc.fbs", "flatbufs/transform_tree.fbs"];
-    let out_dir = "src/gen";
-
-    std::fs::create_dir_all(out_dir).expect("failed to create src/gen");
-
-    let status = Command::new("flatc")
-        .args(["--rust", "-o", out_dir])
-        .args(schemas)
-        .status()
-        .expect("flatc not found — run: brew install flatbuffers");
-
-    assert!(status.success(), "flatc failed");
-
-    for schema in schemas {
-        println!("cargo:rerun-if-changed={schema}");
-    }
 }
 
 /// Names of every `pub struct` declared in the schema directory, in a stable order
 /// (files sorted by name, structs in source order).
 fn schema_names() -> Vec<String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(SCHEMA_DIR)
-        .expect("read src/ledger/schema/")
+        .expect("read bot/ledger/schema/")
         .map(|entry| entry.expect("schema dir entry").path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
         .collect();
@@ -110,8 +86,9 @@ fn generate_ledger() {
         .expect("cbindgen failed to generate include/ledger.h")
         .write_to_file(LEDGER_HEADER);
 
-    println!("cargo:rerun-if-changed=src/ledger");
-    println!("cargo:rerun-if-changed=src/lib.rs");
-    println!("cargo:rerun-if-changed=src/timer.rs"); // exports ledger_timer_clock()
+    println!("cargo:rerun-if-changed=bot/ledger");
+    println!("cargo:rerun-if-changed=bot/lib.rs");
+    println!("cargo:rerun-if-changed=bot/timer.rs"); // exports ledger_timer_clock()
+    println!("cargo:rerun-if-changed=bot/anim.rs"); // exports ledger_anim_pose()
     println!("cargo:rerun-if-changed=cbindgen.toml");
 }

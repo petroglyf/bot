@@ -6,15 +6,19 @@
 use std::thread::sleep;
 use std::time::Duration;
 
-use bot::timer::{self, TICK};
+use bot::ledger::Clock;
+use bot::timer::{self, TICK, TICK_HZ};
 
 #[test]
 fn timer_ticks_pauses_and_resumes() {
     let timer = timer::start().expect("first start");
-    assert!(timer::start().is_none(), "only one timer may own the clock");
+    assert!(
+        matches!(timer::start(), Err(timer::TimerError::AlreadyRunning(_))),
+        "only one timer may own the clock"
+    );
 
-    let start_unix_ns = timer::clock().pin().start_unix_ns;
-    assert!(start_unix_ns > 0, "wall-clock time is read at start");
+    let start_unix_us = timer::clock().pin().start_unix_us;
+    assert!(start_unix_us > 0, "wall-clock time is read at start");
 
     // Runs at roughly 30 Hz: ~9 ticks in 300 ms.
     sleep(Duration::from_millis(300));
@@ -24,7 +28,7 @@ fn timer_ticks_pauses_and_resumes() {
         "ticks = {}",
         running.ticks
     );
-    assert_eq!(running.elapsed_ns, running.ticks * TICK.as_nanos() as u64);
+    assert_eq!(running.elapsed_us, running.ticks * 1_000_000 / TICK_HZ);
     assert!(!running.is_paused());
 
     // Paused: the clock stops advancing and says so.
@@ -47,9 +51,14 @@ fn timer_ticks_pauses_and_resumes() {
         "the pause must not be counted"
     );
     assert_eq!(
-        resumed.start_unix_ns, start_unix_ns,
+        resumed.start_unix_us, start_unix_us,
         "start time is read only once"
     );
+
+    // Microseconds stay exact: 30 ticks is exactly one second, with no drift from the
+    // non-integer 33,333.3 µs period.
+    assert_eq!(Clock::elapsed_us_for(30, TICK_HZ), 1_000_000);
+    assert_eq!(Clock::elapsed_us_for(30 * 3600, TICK_HZ), 3_600_000_000);
 
     // Dropping the timer releases the writer, so it can be started again.
     drop(timer);

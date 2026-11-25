@@ -10,7 +10,7 @@ use bot::ledger::ffi::{
     ledger_entry_release_writer, ledger_entry_unpin, ledger_entry_write_begin,
     ledger_entry_write_commit, ledger_schema_size,
 };
-use bot::ledger::{Entry, Target};
+use bot::ledger::{Entry, Target, WriterBusy};
 
 fn target(n: f64) -> Target {
     Target { x: n, y: n, z: n }
@@ -115,10 +115,10 @@ fn commit_without_readers_publishes_immediately() {
 fn only_one_writer_at_a_time() {
     let entry = Entry::new(target(0.0));
     let first = entry.writer();
-    assert!(first.is_some());
-    assert!(entry.writer().is_none());
+    assert!(first.is_ok());
+    assert_eq!(entry.writer().err(), Some(WriterBusy));
     drop(first);
-    assert!(entry.writer().is_some());
+    assert!(entry.writer().is_ok());
 }
 
 /// Drive a Rust-owned entry purely through the C ABI, as C++ would.
@@ -169,6 +169,6 @@ fn schema_sizes_are_registered() {
         unsafe { ledger_schema_size(name.as_ptr()) }
     };
     assert_eq!(size_of_named("Target"), size_of::<Target>());
-    assert_eq!(size_of_named("JointFrame"), 33 * 8);
+    assert_eq!(size_of_named("JointFrame"), (3 + 32) * 8);
     assert_eq!(size_of_named("NotASchema"), 0);
 }
