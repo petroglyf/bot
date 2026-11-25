@@ -4,6 +4,7 @@
 build/
 html/
 src/gen/
+/include/ledger.h
 *.pyc
 
 

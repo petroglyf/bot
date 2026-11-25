@@ -30,9 +30,15 @@ mod types;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use bot::timer;
 
 fn main() {
+    // The global 30 Hz clock lives in the ledger; any code can read it with
+    // `timer::clock().pin()`. Dropping `clock_timer` at the end of main stops it.
+    let clock_timer = timer::start().expect("timer already running");
+
     let glb_path: PathBuf = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "nao.glb".to_string())
@@ -70,14 +76,15 @@ fn main() {
     println!("REP on tcp://*:31337  |  PUB on tcp://*:31338");
 
     let mut behavior = behavior::BehaviorExecutive::new();
-    let start = Instant::now();
 
     while !stop.load(Ordering::Relaxed) {
-        let t = start.elapsed().as_secs_f64();
+        // Animation follows the ledger clock, so pausing the timer freezes it too.
+        let t = timer::clock().pin().elapsed_secs();
         anim_graph.lock().unwrap().update(t);
         behavior.update();
         std::thread::sleep(Duration::from_millis(10));
     }
 
+    drop(clock_timer); // stop and join the timer thread
     println!("Exited.");
 }
