@@ -22,6 +22,11 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
+/// An entry's single writer is already claimed (see [`Entry::writer`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("this ledger entry already has a writer")]
+pub struct WriterBusy;
+
 /// A type that can be stored in the ledger.
 ///
 /// Implemented automatically for every `#[repr(C)]` struct that derives zerocopy's
@@ -209,10 +214,17 @@ impl<T: Schema> Entry<T> {
         ReadGuard { entry: self, idx }
     }
 
-    /// Claim the single writer for this entry, or `None` if another writer holds it.
-    #[must_use]
-    pub fn writer(&self) -> Option<Writer<'_, T>> {
-        self.header.claim_writer().then_some(Writer { entry: self })
+    /// Claim the single writer for this entry.
+    ///
+    /// # Errors
+    ///
+    /// [`WriterBusy`] if another writer holds it; it is released when that writer drops.
+    pub fn writer(&self) -> Result<Writer<'_, T>, WriterBusy> {
+        if self.header.claim_writer() {
+            Ok(Writer { entry: self })
+        } else {
+            Err(WriterBusy)
+        }
     }
 
     /// How many commits could not be published immediately because readers were
