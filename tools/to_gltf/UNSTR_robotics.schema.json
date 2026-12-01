@@ -1,0 +1,518 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UNSTR_robotics",
+  "description": "URDF robot data that KHR_physics_rigid_bodies can't express. Generated from tools/to_gltf/src/ext/unstr.rs; do not edit.",
+  "type": "object",
+  "properties": {
+    "document": {
+      "$ref": "#/$defs/Document"
+    },
+    "node": {
+      "$ref": "#/$defs/Node"
+    }
+  },
+  "$defs": {
+    "Document": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Extension version ([`VERSION`])."
+        },
+        "robot": {
+          "type": "string",
+          "description": "URDF `<robot name>`."
+        },
+        "urdfVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "URDF `<robot version>`, when given (for example `\"1.2\"`)."
+        },
+        "robotMaterials": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of glTF materials that were declared at robot level (`<robot><material>`),\nin order. Their colors are the glTF materials' `baseColorFactor`."
+        }
+      },
+      "required": [
+        "version",
+        "robot"
+      ],
+      "description": "`extensions.UNSTR_robotics` on the glTF document."
+    },
+    "Node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "root"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "The scene root: rotates URDF's Z-up into glTF's Y-up."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "link"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "A `<link>`; the node name is the link name."
+        },
+        {
+          "$ref": "#/$defs/Joint",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "joint"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "The parent-side frame of a `<joint>`; the node name is the joint name. Its X axis\nis the joint axis, and its `KHR_physics_rigid_bodies.joint` links to the\nchild-side frame."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jointChildFrame"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "The child-side frame of a joint (a child of the child link, X = joint axis)."
+        },
+        {
+          "$ref": "#/$defs/Visual",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "visual"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "A `<visual>`."
+        },
+        {
+          "$ref": "#/$defs/Collision",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "collision"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "A `<collision>`."
+        }
+      ],
+      "description": "`nodes[i].extensions.UNSTR_robotics`: what this node is in the URDF."
+    },
+    "JointType": {
+      "type": "string",
+      "enum": [
+        "revolute",
+        "continuous",
+        "prismatic",
+        "fixed",
+        "floating",
+        "planar",
+        "spherical"
+      ],
+      "description": "URDF joint types."
+    },
+    "Dynamics": {
+      "type": "object",
+      "properties": {
+        "damping": {
+          "type": "number",
+          "format": "double"
+        },
+        "friction": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "damping",
+        "friction"
+      ],
+      "description": "`<dynamics>`."
+    },
+    "Mimic": {
+      "type": "object",
+      "properties": {
+        "joint": {
+          "type": "string"
+        },
+        "multiplier": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "offset": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "joint"
+      ],
+      "description": "`<mimic>`: this joint follows `joint` as `multiplier · q + offset`."
+    },
+    "SafetyController": {
+      "type": "object",
+      "properties": {
+        "softLowerLimit": {
+          "type": "number",
+          "format": "double"
+        },
+        "softUpperLimit": {
+          "type": "number",
+          "format": "double"
+        },
+        "kPosition": {
+          "type": "number",
+          "format": "double"
+        },
+        "kVelocity": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "softLowerLimit",
+        "softUpperLimit",
+        "kPosition",
+        "kVelocity"
+      ],
+      "description": "`<safety_controller>`."
+    },
+    "Calibration": {
+      "type": "object",
+      "properties": {
+        "rising": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "falling": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "description": "`<calibration>`."
+    },
+    "Joint": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/JointType",
+          "description": "URDF joint type."
+        },
+        "effort": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`<limit effort>` (N or N·m)."
+        },
+        "velocity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`<limit velocity>` (m/s or rad/s)."
+        },
+        "acceleration": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`<limit acceleration>` (URDF 1.2)."
+        },
+        "deceleration": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`<limit deceleration>` (URDF 1.2)."
+        },
+        "jerk": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`<limit jerk>` (URDF 1.2)."
+        },
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dynamics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`<dynamics>`: viscous damping and static friction (not KHR limit damping)."
+        },
+        "mimic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mimic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`<mimic>`."
+        },
+        "safetyController": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafetyController"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`<safety_controller>`."
+        },
+        "calibration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Calibration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`<calibration>`."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "description": "URDF joint data beyond its frames and lower/upper limits."
+    },
+    "GeometrySource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "box"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "shape",
+            "size"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "cylinder"
+            },
+            "radius": {
+              "type": "number",
+              "format": "double"
+            },
+            "length": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "shape",
+            "radius",
+            "length"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "capsule"
+            },
+            "radius": {
+              "type": "number",
+              "format": "double"
+            },
+            "length": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "shape",
+            "radius",
+            "length"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "sphere"
+            },
+            "radius": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "shape",
+            "radius"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "mesh"
+            },
+            "filename": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "shape",
+            "filename"
+          ]
+        }
+      ],
+      "description": "URDF geometry, as written."
+    },
+    "MaterialUse": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "URDF material name (may be empty for an unnamed inline material)."
+        },
+        "inline": {
+          "type": "boolean",
+          "description": "True if the color was given inline on the visual."
+        },
+        "texture": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`<texture filename>`; textures are not embedded in v1."
+        }
+      },
+      "required": [
+        "name",
+        "inline"
+      ],
+      "description": "A visual's `<material>`: either a reference to a robot-level material by name, or an\ninline definition. Either way the color lives in the glTF material."
+    },
+    "Visual": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "URDF `<visual name>`, if it had one (node names are always synthesized)."
+        },
+        "geometry": {
+          "$ref": "#/$defs/GeometrySource",
+          "description": "What the URDF said to draw. A mesh's `scale` is the node scale."
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaterialUse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the URDF referenced the glTF material, if it gave one."
+        }
+      },
+      "required": [
+        "geometry"
+      ],
+      "description": "A `<visual>`: the node's mesh is a rendering, so the URDF source is kept here."
+    },
+    "Collision": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "URDF `<collision name>`, if it had one."
+        },
+        "meshFilename": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For mesh collisions: the URDF filename. A mesh's `scale` is the node scale."
+        }
+      },
+      "description": "A `<collision>`. Primitive shapes live in `KHR_implicit_shapes`; meshes in\n`KHR_physics_rigid_bodies` collider geometry."
+    }
+  }
+}

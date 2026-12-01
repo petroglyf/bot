@@ -1,0 +1,18 @@
+[package]
+name = "to_gltf"
+version = "0.1.0"
+edition = "2021"
+description = "Convert URDF robot descriptions to and from glb (KHR_physics_rigid_bodies + UNSTR_robotics)"
+license = "MIT"
+
+[dependencies]
+urdf-rs     = "0.10"
+gltf        = { version = "1.4", features = ["extensions", "extras"] }
+gltf-json   = { version = "1.4", features = ["extensions", "extras"] }
+mesh-loader = "0.1"
+nalgebra    = "0.33"
+serde       = { version = "1", features = ["derive"] }
+serde_json  = { version = "1", features = ["preserve_order"] }
+schemars    = { version = "1", features = ["preserve_order"] }
+clap        = { version = "4", features = ["derive"] }
+thiserror   = "2"
