@@ -18,6 +18,11 @@ crate-type = ["rlib", "staticlib"]
 name = "bot"
 path = "bot/main.rs"
 
+# Prints the ledger's compile-time memory footprint.
+[[bin]]
+name = "footprint"
+path = "bot/kits/footprint/main.rs"
+
 [dependencies]
 gltf      = "1.4.1"
 zmq       = "0.10.0"

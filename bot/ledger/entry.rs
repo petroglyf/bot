@@ -71,10 +71,13 @@ fn swap_if_ready(state: u64) -> u64 {
 pub struct EntryHeader {
     state: AtomicU64,
     writer_claimed: AtomicU32,
-    /// Byte offset from the header to slot 0.
-    slot_offset: u32,
-    /// Byte distance between slot 0 and slot 1.
-    slot_stride: u32,
+    /// Byte offset from the header to slot 0. Only C++ needs it (Rust reads the slots
+    /// through their types), so a Rust [`Entry`] leaves it 0 until
+    /// [`Entry::as_handle`]. That keeps a fresh entry all-zero bytes, so the ledger
+    /// `static` costs no space in the executable however large it is.
+    slot_offset: AtomicU32,
+    /// Byte distance between slot 0 and slot 1. Set together with `slot_offset`.
+    slot_stride: AtomicU32,
     /// Alignment of an FFI allocation (unused when Rust owns the entry).
     pub(crate) alloc_align: u32,
     /// Size of an FFI allocation, or 0 when the entry is owned by a Rust [`Entry`].
@@ -83,7 +86,7 @@ pub struct EntryHeader {
 }
 
 impl EntryHeader {
-    pub(crate) fn new(
+    pub(crate) const fn new(
         slot_offset: u32,
         slot_stride: u32,
         alloc_size: u64,
@@ -92,12 +95,18 @@ impl EntryHeader {
         Self {
             state: AtomicU64::new(0),
             writer_claimed: AtomicU32::new(0),
-            slot_offset,
-            slot_stride,
+            slot_offset: AtomicU32::new(slot_offset),
+            slot_stride: AtomicU32::new(slot_stride),
             alloc_align,
             alloc_size,
             deferred_commits: AtomicU64::new(0),
         }
+    }
+
+    /// Record where the slots are, for C++. Idempotent: always the same two values.
+    fn publish_geometry(&self, slot_offset: u32, slot_stride: u32) {
+        self.slot_offset.store(slot_offset, Ordering::Release);
+        self.slot_stride.store(slot_stride, Ordering::Release);
     }
 
     /// Atomically apply `f` to the state word, returning `(old, new)`.
@@ -164,13 +173,16 @@ impl EntryHeader {
     /// # Safety
     ///
     /// `this` must point to a live header whose pointer provenance covers the whole
-    /// entry allocation (header and both slots), and `idx` must be 0 or 1.
+    /// entry allocation (header and both slots), and `idx` must be 0 or 1. The handle
+    /// must come from [`Entry::as_handle`] or `ledger_entry_new`, which set the slot
+    /// geometry.
     pub(crate) unsafe fn slot_ptr(this: *const Self, idx: usize) -> *mut u8 {
-        // SAFETY: the caller guarantees `this` is a live header; offsets were computed
-        // when the entry was laid out and stay within the allocation.
+        // SAFETY: the caller guarantees `this` is a live header whose geometry is set;
+        // the offsets were computed from the entry's layout and stay within it.
         unsafe {
             let header = &*this;
-            let offset = header.slot_offset as usize + idx * header.slot_stride as usize;
+            let offset = header.slot_offset.load(Ordering::Acquire) as usize
+                + idx * header.slot_stride.load(Ordering::Acquire) as usize;
             this.cast::<u8>().cast_mut().add(offset)
         }
     }
@@ -191,18 +203,55 @@ pub struct Entry<T: Schema> {
 unsafe impl<T: Schema> Sync for Entry<T> {}
 
 impl<T: Schema> Entry<T> {
+    /// Byte offset from the header to slot 0, for C++.
+    const SLOT_OFFSET: u32 = {
+        let offset = offset_of!(Self, slots);
+        assert!(offset <= u32::MAX as usize, "entry header offset must fit in u32");
+        #[allow(clippy::cast_possible_truncation)] // checked just above
+        let offset = offset as u32;
+        offset
+    };
+
+    /// Byte distance between the two slots, for C++.
+    const SLOT_STRIDE: u32 = {
+        let size = size_of::<T>();
+        assert!(
+            size <= u32::MAX as usize,
+            "a schema must be under 4 GiB (the entry header stores its size as a u32)"
+        );
+        #[allow(clippy::cast_possible_truncation)] // checked just above
+        let size = size as u32;
+        size
+    };
+
     /// Create an entry whose front and back buffers both start as `initial`.
     ///
-    /// # Panics
-    ///
-    /// Panics if `T` is larger than `u32::MAX` bytes.
+    /// A schema of 4 GiB or more is a compile error.
     #[must_use]
-    pub fn new(initial: T) -> Self {
-        let offset = u32::try_from(offset_of!(Self, slots)).expect("entry header offset fits u32");
-        let stride = u32::try_from(size_of::<T>()).expect("schema size fits u32");
+    pub const fn new(initial: T) -> Self {
+        // Evaluate the layout checks for this `T` (they fail the build, not a run).
+        let _ = (Self::SLOT_OFFSET, Self::SLOT_STRIDE);
         Self {
-            header: EntryHeader::new(offset, stride, 0, 0),
+            header: EntryHeader::new(0, 0, 0, 0),
             slots: [UnsafeCell::new(initial), UnsafeCell::new(initial)],
+        }
+    }
+
+    /// Create an entry whose buffers are all zero bytes: the initial value of every
+    /// entry in [`crate::ledger::LEDGER`].
+    ///
+    /// The whole entry, header included, is zero bytes, so a `static` built from it is
+    /// placed in the executable's zero-fill section and costs no space on disk.
+    #[must_use]
+    pub const fn zeroed() -> Self {
+        let _ = (Self::SLOT_OFFSET, Self::SLOT_STRIDE);
+        Self {
+            header: EntryHeader::new(0, 0, 0, 0),
+            // SAFETY: `Schema` requires `FromBytes`, so all-zero bytes are a valid `T`.
+            slots: [
+                UnsafeCell::new(unsafe { std::mem::zeroed() }),
+                UnsafeCell::new(unsafe { std::mem::zeroed() }),
+            ],
         }
     }
 
@@ -238,6 +287,10 @@ impl<T: Schema> Entry<T> {
     /// moved, so keep it in a `Box`/`Arc` or otherwise pinned in place while C++ holds it.
     #[must_use]
     pub fn as_handle(&self) -> *mut EntryHeader {
+        // C++ locates the slots through the header, so record their position before the
+        // handle can reach it (a Rust entry starts with the geometry zeroed).
+        self.header
+            .publish_geometry(Self::SLOT_OFFSET, Self::SLOT_STRIDE);
         // Derived from `self` (not `&self.header`) so the pointer covers both slots.
         std::ptr::from_ref(self).cast::<EntryHeader>().cast_mut()
     }

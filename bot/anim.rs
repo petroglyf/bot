@@ -15,18 +15,14 @@
 //! C++ reads the same entry through `ledger_anim_pose()` and
 //! `ledger::ReadGuard<JointFrame>`.
 
-use std::sync::LazyLock;
-
 use crate::data_pool;
-use crate::ledger::{Clock, Entry, EntryHeader, JointFrame, Writer, WriterBusy};
+use crate::ledger::{Clock, Entry, EntryHeader, JointFrame, Writer, WriterBusy, LEDGER};
 
-/// The global pose entry. A `static` never moves, so its C++ handle is valid forever.
-static POSE: LazyLock<Entry<JointFrame>> = LazyLock::new(|| Entry::new(JointFrame::default()));
-
-/// The global pose entry. Pin it to read the latest pose from anywhere.
+/// The global pose entry (`LEDGER.pose`). Pin it to read the latest pose from anywhere.
+/// It lives in the static ledger, so its C++ handle is valid forever.
 #[must_use]
 pub fn pose() -> &'static Entry<JointFrame> {
-    &POSE
+    &LEDGER.pose
 }
 
 /// The global pose as a C++ handle (`EntryHeader*`). Valid for the whole process.
