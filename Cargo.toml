@@ -5,12 +5,18 @@ edition = "2021"
 description = "SMURFS robotics animation/kinematics server"
 license = "MIT"
 
+# The library exposes the ledger; `staticlib` lets C++ link against it.
+[lib]
+crate-type = ["rlib", "staticlib"]
+
 [dependencies]
 gltf        = "1.4.1"
 zmq         = "0.10.0"
 flatbuffers = "24.3.25"
 nalgebra    = "0.33"
 ctrlc       = "3.4"
+zerocopy    = { version = "0.8", features = ["derive"] }
 
 [build-dependencies]
 # flatc is invoked via std::process::Command in build.rs
+cbindgen = "0.29"
