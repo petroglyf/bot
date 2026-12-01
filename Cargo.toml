@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "tools/to_gltf"]
+
 [package]
 name = "bot"
 version = "0.1.0"
