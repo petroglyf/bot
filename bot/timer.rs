@@ -29,11 +29,11 @@
 //! C++ reads the same entry through `ledger_timer_clock()` and `ledger::ReadGuard<Clock>`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::ledger::{Clock, Entry, EntryHeader, Writer, WriterBusy};
+use crate::ledger::{Clock, Entry, EntryHeader, Writer, WriterBusy, LEDGER};
 
 /// Tick rate of the global timer.
 pub const TICK_HZ: u64 = 30;
@@ -41,13 +41,11 @@ pub const TICK_HZ: u64 = 30;
 /// Length of one tick: 1/30 s.
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICK_HZ);
 
-/// The global clock entry. A `static` never moves, so its C++ handle is valid forever.
-static CLOCK: LazyLock<Entry<Clock>> = LazyLock::new(|| Entry::new(Clock::default()));
-
-/// The global clock entry. Pin it to read the current time from anywhere.
+/// The global clock entry (`LEDGER.clock`). Pin it to read the current time from
+/// anywhere. It lives in the static ledger, so its C++ handle is valid forever.
 #[must_use]
 pub fn clock() -> &'static Entry<Clock> {
-    &CLOCK
+    &LEDGER.clock
 }
 
 /// The global clock as a C++ handle (`EntryHeader*`). Valid for the whole process.

@@ -9,6 +9,10 @@
 //! Schemas are registered in [`schema`] and are shared with C++ through the generated
 //! `include/ledger.h` plus the RAII wrappers in `include/ledger.hpp`.
 //!
+//! The process-wide entries all live in one static, [`LEDGER`], declared in
+//! [`registry`]. Its size is a compile-time constant ([`LEDGER_BYTES`]), checked against
+//! a budget and printed by `cargo run --bin footprint`.
+//!
 //! ```
 //! use bot::ledger::{Entry, Target};
 //!
@@ -46,7 +50,9 @@
 
 pub mod entry;
 pub mod ffi;
+pub mod registry;
 pub mod schema;
 
 pub use entry::{Entry, EntryHeader, ReadGuard, Schema, WriteGuard, Writer, WriterBusy};
+pub use registry::{Ledger, BUDGET_BYTES, LEDGER, LEDGER_BYTES};
 pub use schema::{Clock, JointFrame, Target};
