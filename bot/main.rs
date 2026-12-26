@@ -32,9 +32,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bot::behavior::{AnimAction, Behavior, BehaviorExecutive};
-use bot::kits::remote::cloud;
 use bot::kits::remote::discovery::Discovery;
 use bot::kits::remote::protocol::{endpoint, BOT_SERVICE, CLOUD_PORT, TXT_RPC_PORT};
+use bot::kits::remote::uplink;
 use bot::kits::visualization::protocol::{RPC_PORT, STREAM_PORT};
 use bot::kits::visualization::server::{self, ServerError};
 use bot::ledger::WriterBusy;
@@ -77,8 +77,8 @@ enum StartupError {
     Signal(#[from] ctrlc::Error),
     #[error("could not start the network server")]
     Server(#[from] ServerError),
-    #[error("could not start the point-cloud subscriber")]
-    Cloud(#[from] cloud::StartError),
+    #[error("could not start the uplink from meerkat")]
+    Uplink(#[from] uplink::StartError),
 }
 
 fn main() -> ExitCode {
@@ -158,13 +158,15 @@ fn run() -> Result<(), StartupError> {
         .ok()
     });
     let cloud_source = match (cli.meerkat.as_deref(), discovery) {
-        (Some(host), _) => Some(cloud::Source::Fixed(endpoint(host, CLOUD_PORT))),
-        (None, Some(d)) => Some(cloud::Source::Discover(d)),
+        (Some(host), _) => Some(uplink::Source::Fixed(endpoint(host, CLOUD_PORT))),
+        (None, Some(d)) => Some(uplink::Source::Discover(d)),
         (None, None) => None,
     };
     match cloud_source {
-        Some(source) => drop(cloud::start(&stop, source)?), // runs until `stop`
-        None => eprintln!("warning: no point clouds: discovery is off and --meerkat isn't set"),
+        Some(source) => drop(uplink::start(&stop, source)?), // runs until `stop`
+        None => eprintln!(
+            "warning: no uplink (clouds, encoders): discovery is off and --meerkat isn't set"
+        ),
     }
 
     while !stop.load(Ordering::Relaxed) {

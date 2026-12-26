@@ -11,6 +11,23 @@ pub const CLOUD_PORT: u16 = 31339;
 /// Topic frame that precedes every [`Cloud`] (multipart `[topic, payload]`).
 pub const CLOUD_TOPIC: &[u8] = b"cloud";
 
+/// Topic frame that precedes every [`Encoders`] message, on the same socket as clouds.
+pub const ENCODERS_TOPIC: &[u8] = b"encoders";
+
+/// Raw motor encoder counts, as the Feather read them.
+///
+/// `counts` is in joint-id order (the order of the `H` header the Feather was sent);
+/// `None` means no reading for that joint. `bot` converts counts to angles with each
+/// joint's encoder settings from the robot glb.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Encoders {
+    /// The Feather's frame number.
+    pub seq: u64,
+    /// When `meerkat` read the line, µs since the Unix epoch.
+    pub t_unix_us: i64,
+    pub counts: Vec<Option<i64>>,
+}
+
 /// DNS-SD service `bot` advertises: port is the joint stream
 /// ([`crate::kits::visualization::protocol::STREAM_PORT`]), and the TXT record's
 /// [`TXT_RPC_PORT`] key holds the RPC port.

@@ -74,6 +74,7 @@
     <dynamics damping="0.7" friction="0.05"/>
     <safety_controller soft_lower_limit="-1.1" soft_upper_limit="2.0" k_position="15" k_velocity="1.5"/>
     <calibration rising="0.25"/>
+    <encoder range="4096" zero_deg="180" direction="-1"/>
   </joint>
 
   <joint name="extend" type="prismatic">
@@ -90,6 +91,7 @@
     <child link="wheel"/>
     <axis xyz="-1 0 0"/>
     <limit effort="1" velocity="20"/>
+    <encoder range="1024"/>
   </joint>
 
   <joint name="grip" type="revolute">

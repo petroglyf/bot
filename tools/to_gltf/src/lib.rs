@@ -36,6 +36,7 @@
 #![deny(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
+pub mod encoder;
 pub mod error;
 pub mod ext;
 pub mod frames;

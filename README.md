@@ -73,7 +73,8 @@ uses the behavior layer, starting one looping animation.
   | `clock` | The global 30 Hz clock (µs, pausable) | `timer` |
   | `pose` | Current joint positions | `MotorControl` (the driver) |
   | `model` | Joint kinds, axes and limits | `data_pool`, on every load |
-  | `cloud` | The latest point cloud from `meerkat` | `kits::remote::cloud` |
+  | `measured` | Joint positions measured by the motor encoders | `kits::remote::uplink` |
+  | `cloud` | The latest point cloud from `meerkat` | `kits::remote::uplink` |
   | `look_at`, `point_at` | Reserved for gaze and pointing targets | not yet |
 
   Its size is a compile-time constant; `cargo run --bin footprint` prints it.
@@ -114,7 +115,10 @@ animation from a second file.
 
 [`meerkat`](meerkat) runs on the robot's computer (a Jetson): it finds `bot` over mDNS,
 relays the joint stream to an Adafruit Feather over serial
-([protocol](meerkat/FEATHER_PROTOCOL.md)), and publishes point clouds back to `bot`.
+([protocol](meerkat/FEATHER_PROTOCOL.md)), and sends back what the robot senses: the
+motors' raw encoder counts and point clouds. `bot` converts the counts into joint angles
+with each joint's `<encoder range zero_deg direction>` from the robot file, stores them
+in `LEDGER.measured`, and streams them beside the commanded angles (`Pose.measured`).
 
 ```bash
 cargo run -p meerkat -- run --serial /dev/ttyACM0
@@ -139,6 +143,8 @@ Azure Kinect support is an opt-in build; see [meerkat/KINECT.md](meerkat/KINECT.
 ## Development
 
 ```bash
+cargo xtask fetch                                    # download nao.glb and other assets
+cargo xtask clean                                    # cargo clean + .venv and Python caches
 cargo test --workspace                               # Rust tests
 cargo clippy --workspace --all-targets -- -D warnings
 uv run pytest && uv run ruff check                   # Python tests and lint

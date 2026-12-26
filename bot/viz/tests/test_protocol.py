@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +17,8 @@ GOLDEN_LOOK_AT = bytes.fromhex(
   "84a474797065a64c6f6f6b4174a178cb3ff0000000000000a179cb4000000000000000a17acb4008000000000000"
 )
 GOLDEN_POSE = bytes.fromhex(
-  "83a373657107a174ce0007a120a6616e676c657392cb3fd0000000000000cbbff0000000000000"
+  "84a373657107a174ce0007a120a6616e676c657392cb3fd0000000000000cbbff00000000000"
+  "00a86d6561737572656492cb3fd0000000000000cb7ff8000000000000"
 )
 GOLDEN_GET_CHAR_NAME = bytes.fromhex("81a474797065ab476574436861724e616d65")
 
@@ -30,7 +32,9 @@ def test_requests_encode_like_rust() -> None:
 def test_pose_decodes_rust_bytes() -> None:
   """A Rust-encoded Pose decodes to the same values."""
   pose = protocol.decode_pose(GOLDEN_POSE)
-  assert pose == protocol.Pose(seq=7, t=500_000, angles=[0.25, -1.0])
+  assert (pose.seq, pose.t, pose.angles) == (7, 500_000, [0.25, -1.0])
+  assert pose.measured[0] == 0.25
+  assert math.isnan(pose.measured[1]), "no encoder reading travels as NaN"
 
 
 def test_requests_round_trip() -> None:

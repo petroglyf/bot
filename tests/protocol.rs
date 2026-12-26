@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 
 use bot::kits::visualization::protocol::{
-    decode, encode, json_schema_text, ErrorCode, JointInfo, JointKind, JointSpec, MimicSpec, Pose,
-    Reply, Request, SCHEMA_PATH,
+    decode, encode, json_schema_text, EncoderSpec, ErrorCode, JointInfo, JointKind, JointSpec,
+    MimicSpec, Pose, Reply, Request, SCHEMA_PATH,
 };
 
 /// The committed schema must match `protocol.rs`. Run `UPDATE_SCHEMA=1 cargo test` to
@@ -33,8 +33,12 @@ fn schema_file_is_up_to_date() {
 const GOLDEN_LOOK_AT: &str =
     "84a474797065a64c6f6f6b4174a178cb3ff0000000000000a179cb4000000000000000a17acb4008000000000000";
 
-/// `Pose { seq: 7, t: 500_000, angles: vec![0.25, -1.0] }` (t = 0.5 s in µs)
-const GOLDEN_POSE: &str =
+/// `Pose { seq: 7, t: 500_000, angles: vec![0.25, -1.0], measured: vec![0.25, NaN] }`
+/// (t = 0.5 s in µs; the second joint has no encoder reading).
+const GOLDEN_POSE: &str = "84a373657107a174ce0007a120a6616e676c657392cb3fd0000000000000cbbff0000000000000a86d6561737572656492cb3fd0000000000000cb7ff8000000000000";
+
+/// The same pose from a server that predates encoders (no `measured`).
+const GOLDEN_POSE_WITHOUT_MEASURED: &str =
     "83a373657107a174ce0007a120a6616e676c657392cb3fd0000000000000cbbff0000000000000";
 
 fn hex(bytes: &[u8]) -> String {
@@ -104,6 +108,11 @@ fn every_reply_round_trips() {
                     velocity: 2.0,
                     effort: 10.0,
                     mimic: None,
+                    encoder: Some(EncoderSpec {
+                        range: 4096.0,
+                        zero_deg: 180.0,
+                        direction: -1,
+                    }),
                 },
                 JointSpec {
                     id: 1,
@@ -120,6 +129,7 @@ fn every_reply_round_trips() {
                         multiplier: -2.0,
                         offset: 0.1,
                     }),
+                    encoder: None,
                 },
             ],
         },
@@ -143,7 +153,28 @@ fn pose_round_trips() {
         seq: 42,
         t: 1_250_000,
         angles: vec![0.1, -0.2, 0.3],
+        measured: vec![0.09, -0.21, 0.31],
     });
+}
+
+#[test]
+fn missing_encoder_readings_travel_as_nan_and_old_poses_still_decode() {
+    let bytes = encode(&Pose {
+        seq: 1,
+        t: 0,
+        angles: vec![0.5],
+        measured: vec![f64::NAN],
+    })
+    .unwrap();
+    assert!(decode::<Pose>(&bytes).unwrap().measured[0].is_nan());
+
+    let old: Vec<u8> = (0..GOLDEN_POSE_WITHOUT_MEASURED.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&GOLDEN_POSE_WITHOUT_MEASURED[i..i + 2], 16).unwrap())
+        .collect();
+    let pose: Pose = decode(&old).unwrap();
+    assert_eq!(pose.angles, [0.25, -1.0]);
+    assert!(pose.measured.is_empty());
 }
 
 #[test]
@@ -160,6 +191,7 @@ fn golden_bytes_are_stable() {
         seq: 7,
         t: 500_000,
         angles: vec![0.25, -1.0],
+        measured: vec![0.25, f64::NAN],
     })
     .unwrap();
     assert_eq!(hex(&pose), GOLDEN_POSE);

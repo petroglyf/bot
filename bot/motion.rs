@@ -11,6 +11,9 @@
 //! 3. **Speed limit:** each joint moves at most `velocity · dt` from its last published
 //!    position, where `dt` is the clock time since the last tick (so a paused clock means
 //!    no motion). A velocity of 0 means "unknown", which leaves the joint unlimited.
+//!    When the motors' encoders report positions (`LEDGER.measured`), the first fresh
+//!    reading after each robot load **seeds** those last positions, so motion ramps from
+//!    where the motors really are rather than from the idle pose.
 //! 4. **Clamp** to `[lower, upper]`.
 //!
 //! The limits are the glTF's: the `JointDef`s that [`crate::loader`] reads from a
@@ -130,6 +133,18 @@ impl Blender {
         &self.last
     }
 
+    /// Start from measured positions instead of wherever the blender thinks the joints
+    /// are: every joint with a finite reading in `measured` (indexed by joint id) gets it
+    /// as its last position (clamped into its limits), so speed limiting ramps from
+    /// where the motors actually are.
+    pub fn seed(&mut self, measured: &[f64]) {
+        for ((last, j), q) in self.last.iter_mut().zip(&self.joints).zip(measured) {
+            if q.is_finite() {
+                *last = clamp(*q, j.lower, j.upper);
+            }
+        }
+    }
+
     /// Run the pipeline for clock time `t_us` and return the new positions.
     ///
     /// The first blend has `dt = 0`, so speed-limited joints start exactly at their idle
@@ -180,6 +195,8 @@ pub struct MotorControl {
     /// `LEDGER.model.version` the blender was built for; 0 before any robot is loaded.
     model_version: u64,
     seq: u64,
+    /// Whether the blender has started from measured encoder positions for this model.
+    seeded: bool,
 }
 
 impl MotorControl {
@@ -194,6 +211,7 @@ impl MotorControl {
             blender: Blender::default(),
             model_version: 0,
             seq: 0,
+            seeded: false,
         };
         motor.refresh();
         Ok(motor)
@@ -220,7 +238,14 @@ impl MotorControl {
         })
         .unwrap_or_default();
         self.blender = Blender::new(joints);
+        self.seeded = false; // start from the motors' measured positions again
         true
+    }
+
+    /// Whether the motors' measured positions have seeded the blender for this model.
+    #[must_use]
+    pub fn seeded(&self) -> bool {
+        self.seeded
     }
 
     /// The blender, for inspection (limits, idle pose, last positions).
@@ -232,6 +257,15 @@ impl MotorControl {
     /// Blend `targets` for `clock`'s time and publish the pose to the ledger.
     pub fn tick(&mut self, clock: &Clock, targets: &Targets) {
         self.refresh();
+        if !self.seeded {
+            let measured = LEDGER.measured.pin(); // a reference: no copy of the frame
+            if measured.is_fresh(crate::timer::now_unix_us()) {
+                let count = usize::try_from(measured.count).unwrap_or(0);
+                self.blender
+                    .seed(&measured.rpos[..count.min(measured.rpos.len())]);
+                self.seeded = true;
+            }
+        }
         self.seq += 1;
         let positions = self.blender.blend(clock.elapsed_us, targets);
         let count = positions.len().min(JointFrame::CAPACITY);
@@ -272,6 +306,21 @@ mod tests {
         let mut t = Targets::new();
         t.set(id, q);
         t
+    }
+
+    #[test]
+    fn seeding_starts_speed_limiting_from_measured_positions() {
+        let mut b = Blender::new(vec![joint(1.0, -2.0, 2.0, 0.0), joint(1.0, -2.0, 2.0, 0.0)]);
+        b.seed(&[1.5, f64::NAN]); // joint 1 has no reading: unchanged
+        assert_eq!(b.last(), [1.5, 0.0]);
+        // Driven back to 0 at 1 rad/s: the first step is from 1.5, not from idle.
+        let mut t = Targets::new();
+        t.set(0, 0.0);
+        b.blend(0, &t);
+        let after = b.blend(500_000, &t)[0];
+        assert!((after - 1.0).abs() < 1e-12, "{after}");
+        b.seed(&[9.0]);
+        assert_eq!(b.last()[0], 2.0, "seeds are clamped into the limits");
     }
 
     #[test]
@@ -352,6 +401,7 @@ mod tests {
             velocity: 0.0,
             effort: 0.0,
             mimic: None,
+            encoder: None,
         };
         assert_eq!(JointLimits::new(&def, -3.0).idle, 0.0);
 

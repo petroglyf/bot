@@ -9,7 +9,7 @@
 | Port | `/dev/ttyUSB0` by default; change it with `meerkat run --serial PATH` or the `MEERKAT_SERIAL` environment variable |
 | Settings | 115200 baud (`--baud`), 8 data bits, no parity, 1 stop bit |
 | Encoding | ASCII text, one message per line, each ending in `\n` |
-| Direction | meerkat → Feather. Anything the Feather prints back is logged by meerkat as `feather: …` |
+| Direction | Both ways. meerkat → Feather: `#`, `H`, `J`. Feather → meerkat: `E` (encoder counts); any other line the Feather prints is logged by meerkat as `feather: …` |
 
 A Feather with native USB, which includes every current CircuitPython Feather, usually shows up on Linux as **`/dev/ttyACM0`**, not `/dev/ttyUSB0`. `ttyUSB*` is for boards behind a USB-to-serial bridge chip. Run `ls /dev/ttyACM* /dev/ttyUSB*` with the board plugged in to see which one it is. USB-CDC ports ignore the baud rate.
 
@@ -68,6 +68,35 @@ Example:
 
 ```
 J 1520 0.2500 0.0400 -3.1416 0.1000
+```
+
+### `E`: encoder counts (Feather → meerkat)
+
+```
+E <seq> <count_0> <count_1> … <count_n-1>
+```
+
+- `seq`: your own frame number (an unsigned integer). `bot` stores it, so readings can be told apart.
+- `count_i`: the **raw** encoder count of joint `i`, as an integer, in the same id order as the `H` header. Write `-` for a joint you have no reading for.
+
+Send it as often as you read the encoders; 30–100 Hz is plenty. meerkat forwards each line straight to `bot`.
+
+**No conversion is needed on the Feather.** `bot` turns counts into joint angles using each joint's encoder settings from the robot file. In the URDF, these go inside `<joint>`, and `to_gltf` stores them in the glb:
+
+```xml
+<encoder range="4096" zero_deg="180" direction="-1"/>
+```
+
+- `range`: counts per full turn (360°).
+- `zero_deg`: the encoder angle at the joint's zero pose. Default 0.
+- `direction`: `-1` if the count decreases as the joint turns positively. Default 1.
+
+The angle is `direction · wrap(count / range · 360° − zero_deg)`, wrapped into [−180°, 180°). Prismatic (sliding) joints aren't supported yet.
+
+Example, for 4 joints where the third has no encoder:
+
+```
+E 812 2048 1024 - 3999
 ```
 
 ## Notes for the firmware

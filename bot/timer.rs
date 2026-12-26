@@ -47,6 +47,15 @@ pub fn clock() -> &'static Entry<Clock> {
     &LEDGER.clock
 }
 
+/// The wall clock, µs since the Unix epoch (saturating). For stamping data that
+/// crosses machines; robot time is [`clock`].
+#[must_use]
+pub fn now_unix_us() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
+}
+
 /// Control for the running timer thread. Dropping it stops and joins the thread.
 pub struct Timer {
     control: Arc<Control>,

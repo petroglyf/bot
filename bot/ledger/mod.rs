@@ -52,4 +52,6 @@ pub mod schema;
 
 pub use entry::{Entry, ReadGuard, Schema, WriteGuard, Writer, WriterBusy};
 pub use registry::{Ledger, BUDGET_BYTES, LEDGER, LEDGER_BYTES};
-pub use schema::{joint_kind, Clock, JointFrame, JointModel, JointSpec, PointCloud, Target};
+pub use schema::{
+    joint_kind, Clock, JointFrame, JointModel, JointSpec, MeasuredFrame, PointCloud, Target,
+};

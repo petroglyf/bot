@@ -132,5 +132,30 @@ fn glb_limits_govern_every_published_pose() {
     assert!(update.model_changed);
     assert!(executive.is_idle());
     assert_eq!(executive.status(holder), Some(Status::Aborted));
+
+    // Encoders report the shoulder at 1.0 rad: after the reload, motor control starts
+    // from there (seeding), so the undriven shoulder eases from 1.0 toward idle instead
+    // of being published at its idle value.
+    assert!(
+        !executive.motor().unwrap().seeded(),
+        "a reload resets seeding"
+    );
+    let mut measured = LEDGER.measured.writer().unwrap();
+    {
+        let mut frame = measured.begin();
+        frame.seq = 1;
+        frame.received_unix_us = bot::timer::now_unix_us();
+        frame.count = (id + 1) as u64;
+        frame.rpos.fill(f64::NAN);
+        frame.rpos[id] = 1.0;
+    }
+    tick += 1;
+    executive.update(&clock(tick));
+    assert!(executive.motor().unwrap().seeded());
+    let q = shoulder_pose();
+    assert!(
+        (1.0 - max_step..=1.0).contains(&q),
+        "starts from the measured 1.0: {q}"
+    );
     std::fs::remove_file(path).unwrap();
 }

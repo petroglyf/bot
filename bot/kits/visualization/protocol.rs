@@ -204,6 +204,19 @@ pub struct JointSpec {
     pub effort: f64,
     /// Set when this joint copies another.
     pub mimic: Option<MimicSpec>,
+    /// Set when this joint has a motor encoder (from the robot glb).
+    pub encoder: Option<EncoderSpec>,
+}
+
+/// A joint's motor encoder: `angle = direction · wrap(count / range · 360° − zero_deg)`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EncoderSpec {
+    /// Counts per full turn (360°).
+    pub range: f64,
+    /// Encoder angle, in degrees, at the joint's zero pose.
+    pub zero_deg: f64,
+    /// `1` or `-1`.
+    pub direction: i8,
 }
 
 impl JointSpec {
@@ -226,6 +239,11 @@ impl JointSpec {
                 multiplier: m.multiplier,
                 offset: m.offset,
             }),
+            encoder: def.encoder.map(|e| EncoderSpec {
+                range: e.range,
+                zero_deg: e.zero_deg,
+                direction: e.direction,
+            }),
         }
     }
 }
@@ -247,8 +265,13 @@ pub struct Pose {
     /// can be negative; it holds ~292,000 years.
     pub t: i64,
     /// Signed joint positions (radians, or metres for prismatic joints), indexed by
-    /// joint id ([`JointSpec::id`]).
+    /// joint id ([`JointSpec::id`]): what `bot` commands.
     pub angles: Vec<f64>,
+    /// Measured positions from the motor encoders, indexed like `angles`. `NaN` where a
+    /// joint has no reading, or the readings are stale (older than 0.5 s). Empty from
+    /// servers that predate encoders.
+    #[serde(default)]
+    pub measured: Vec<f64>,
 }
 
 /// Encode a message as msgpack with named fields.

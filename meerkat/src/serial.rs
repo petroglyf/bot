@@ -10,15 +10,23 @@
 //!   robot's clock is paused.
 //! - `# ...`: a comment; the Feather ignores it.
 //!
+//! And from the Feather:
+//!
+//! - `E <seq> <count_0> ... <count_n-1>`: raw motor encoder counts in joint-id order,
+//!   `-` for a joint without a reading. Forwarded to `bot` (see [`parse_encoders`]),
+//!   which converts them with the robot glb's encoder settings.
+//!
 //! The port reconnects by itself: unplug the Feather and plug it back in, and the header
 //! is sent again. Lines the Feather prints are logged as `feather: ...`.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+use bot::kits::remote::protocol::Encoders;
 
 /// Default serial device (a USB-serial bridge). A `CircuitPython` board with native USB
 /// usually appears as `/dev/ttyACM0` instead: pass `--serial`.
@@ -81,7 +89,27 @@ pub fn joints_line(seq: u64, positions: &[f64]) -> String {
     line
 }
 
-/// Spawn the serial writer. `port` is a device path, or `-` for stdout (testing).
+/// The Feather's `E` line: `E <seq> <count_0> ... <count_n-1>`, `-` for no reading.
+/// Returns `(seq, counts)`, or `None` if the line isn't a well-formed `E` line.
+#[must_use]
+pub fn parse_encoders(line: &str) -> Option<(u64, Vec<Option<i64>>)> {
+    let mut fields = line.split_whitespace();
+    if fields.next()? != "E" {
+        return None;
+    }
+    let seq = fields.next()?.parse().ok()?;
+    let counts = fields
+        .map(|f| match f {
+            "-" => Some(None),
+            n => n.parse().ok().map(Some),
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((seq, counts))
+}
+
+/// Spawn the serial link. `port` is a device path, or `-` for stdout (testing).
+/// Encoder readings from the Feather go to `encoders` (dropped if the channel is full,
+/// so a stalled uplink never blocks reading the port).
 ///
 /// # Errors
 ///
@@ -90,18 +118,25 @@ pub fn spawn(
     port: String,
     baud: u32,
     rx: Receiver<Message>,
+    encoders: SyncSender<Encoders>,
     stop: Arc<AtomicBool>,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("serial".into())
-        .spawn(move || run(&port, baud, &rx, &stop))
+        .spawn(move || run(&port, baud, &rx, &encoders, &stop))
 }
 
-fn run(port: &str, baud: u32, rx: &Receiver<Message>, stop: &Arc<AtomicBool>) {
+fn run(
+    port: &str,
+    baud: u32,
+    rx: &Receiver<Message>,
+    encoders: &SyncSender<Encoders>,
+    stop: &Arc<AtomicBool>,
+) {
     let mut header: Option<String> = None;
     let mut last_error = String::new();
     while !stop.load(Ordering::Relaxed) {
-        let mut out = match open(port, baud, stop) {
+        let mut out = match open(port, baud, encoders, stop) {
             Ok(out) => out,
             Err(e) => {
                 if e != last_error {
@@ -153,8 +188,13 @@ fn run(port: &str, baud: u32, rx: &Receiver<Message>, stop: &Arc<AtomicBool>) {
     }
 }
 
-/// Open the port for writing, and start logging what the Feather sends back.
-fn open(port: &str, baud: u32, stop: &Arc<AtomicBool>) -> Result<Box<dyn Write + Send>, String> {
+/// Open the port for writing, and start reading what the Feather sends back.
+fn open(
+    port: &str,
+    baud: u32,
+    encoders: &SyncSender<Encoders>,
+    stop: &Arc<AtomicBool>,
+) -> Result<Box<dyn Write + Send>, String> {
     if port == "-" {
         return Ok(Box::new(io::stdout()));
     }
@@ -164,7 +204,7 @@ fn open(port: &str, baud: u32, stop: &Arc<AtomicBool>) -> Result<Box<dyn Write +
     {
         Ok(device) => {
             if let Ok(reader) = device.try_clone() {
-                spawn_logger(reader, stop);
+                spawn_reader(reader, encoders, stop);
             }
             Ok(Box::new(device))
         }
@@ -179,7 +219,7 @@ fn open(port: &str, baud: u32, stop: &Arc<AtomicBool>) -> Result<Box<dyn Write +
                 .map_err(|e| e.to_string())?;
             eprintln!("serial: {port} takes no serial settings ({e}); using it as a plain device");
             if let Ok(reader) = file.try_clone() {
-                spawn_logger(reader, stop);
+                spawn_reader(reader, encoders, stop);
             }
             Ok(Box::new(file))
         }
@@ -198,22 +238,37 @@ fn is_char_device(_path: &str) -> bool {
     false
 }
 
-fn spawn_logger(reader: impl io::Read + Send + 'static, stop: &Arc<AtomicBool>) {
+fn spawn_reader(
+    reader: impl io::Read + Send + 'static,
+    encoders: &SyncSender<Encoders>,
+    stop: &Arc<AtomicBool>,
+) {
     let stop = Arc::clone(stop);
+    let encoders = encoders.clone();
     let _ = thread::Builder::new()
         .name("serial-read".into())
-        .spawn(move || log_feather(reader, &stop));
+        .spawn(move || read_feather(reader, &encoders, &stop));
 }
 
-/// Print every line the Feather sends, until the port goes away.
-fn log_feather(port: impl io::Read, stop: &AtomicBool) {
+/// Read the Feather's lines until the port goes away: `E` lines are forwarded as
+/// encoder readings, everything else is logged.
+fn read_feather(port: impl io::Read, encoders: &SyncSender<Encoders>, stop: &AtomicBool) {
     let mut reader = BufReader::new(port);
     let mut line = String::new();
     while !stop.load(Ordering::Relaxed) {
         match reader.read_line(&mut line) {
             Ok(0) => return, // closed
             Ok(_) => {
-                println!("feather: {}", line.trim_end());
+                if let Some((seq, counts)) = parse_encoders(&line) {
+                    let reading = Encoders {
+                        seq,
+                        t_unix_us: bot::timer::now_unix_us(),
+                        counts,
+                    };
+                    let _ = encoders.try_send(reading); // full: drop this frame
+                } else {
+                    println!("feather: {}", line.trim_end());
+                }
                 line.clear();
             }
             // A timeout keeps any partial line in `line` for the next read.

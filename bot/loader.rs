@@ -22,7 +22,7 @@ use nalgebra::{Unit, UnitQuaternion, Vector3};
 
 use crate::kinematics::{joint_axis, quat_from_xyzw, Kinematics};
 use crate::ledger::JointFrame;
-use crate::types::{AnimJoint, Animation, Joint, JointDef, JointKind, Mimic};
+use crate::types::{AnimJoint, Animation, Encoder, Joint, JointDef, JointKind, Mimic};
 
 /// Largest angle (degrees) allowed between a channel's inferred axis and the model's.
 pub const MAX_AXIS_ERROR_DEG: f64 = 2.0;
@@ -345,6 +345,11 @@ fn model_joints(
             velocity: j.limit.velocity,
             effort: j.limit.effort,
             mimic: None,
+            encoder: out.encoders.get(&j.name).map(|e| Encoder {
+                range: e.range,
+                zero_deg: e.zero_deg,
+                direction: e.direction,
+            }),
         });
     }
 
@@ -484,6 +489,7 @@ fn infer_joints(
             velocity: 0.0,
             effort: 0.0,
             mimic: None,
+            encoder: None,
         });
         keyframes.push(to_keyframes(&channel.times, angles));
     }

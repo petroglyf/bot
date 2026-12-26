@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "tools/to_gltf", "meerkat"]
+members = [".", "tools/to_gltf", "meerkat", "xtask"]
 
 [package]
 name = "bot"

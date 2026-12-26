@@ -20,6 +20,7 @@ use super::protocol::{
     decode, encode, ErrorCode, JointInfo, JointSpec, Pose, Reply, Request, POSE_TOPIC, RPC_PORT,
     STREAM_PORT,
 };
+use crate::ledger::LEDGER;
 use crate::state::SharedState;
 use crate::timer::{TimerControl, TICK};
 use crate::{anim, data_pool};
@@ -129,11 +130,18 @@ fn run_stream(sock: &zmq::Socket, stop: &AtomicBool) {
         if frame.seq == 0 {
             continue; // nothing published yet
         }
+        let angles = frame.angles().to_vec();
+        let now = crate::timer::now_unix_us();
+        let measured = {
+            let m = LEDGER.measured.pin(); // a reference: no copy of the frame
+            (0..angles.len()).map(|id| m.position(id, now)).collect()
+        };
         let pose = Pose {
             seq: frame.seq,
             // u64 → i64 only saturates after ~292,000 years of runtime.
             t: i64::try_from(frame.t_us).unwrap_or(i64::MAX),
-            angles: frame.angles().to_vec(),
+            angles,
+            measured,
         };
 
         let payload = encode(&pose).expect("poses always encode");

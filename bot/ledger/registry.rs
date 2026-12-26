@@ -27,7 +27,7 @@
 use std::mem::size_of;
 
 use super::entry::Entry;
-use super::schema::{Clock, JointFrame, JointModel, PointCloud, Target};
+use super::schema::{Clock, JointFrame, JointModel, MeasuredFrame, PointCloud, Target};
 
 /// Most memory the ledger may use: 16 GiB. Going over it is a compile error.
 pub const BUDGET_BYTES: u64 = 16 << 30;
@@ -89,7 +89,10 @@ ledger! {
     /// The loaded robot's joints (kind, axis, limits), written by [`crate::data_pool`]
     /// on every load.
     model: JointModel,
-    /// The latest point cloud from `meerkat`, written by [`crate::kits::remote::cloud`].
+    /// Measured joint positions from the motor encoders (via `meerkat`), written by
+    /// [`crate::kits::remote::uplink`].
+    measured: MeasuredFrame,
+    /// The latest point cloud from `meerkat`, written by [`crate::kits::remote::uplink`].
     cloud: PointCloud,
     /// Reserved: where the robot should look. Nothing writes it yet (the `LookAt` RPC
     /// still stores into `state::SharedState`).

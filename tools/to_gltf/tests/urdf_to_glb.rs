@@ -215,6 +215,15 @@ fn joints_become_khr_limits_on_an_axis_aligned_frame() {
             friction: 0.05
         })
     );
+    // The `<encoder>` URDF extension lands here too.
+    assert_eq!(
+        data.encoder,
+        Some(unstr::Encoder {
+            range: 4096.0,
+            zero_deg: 180.0,
+            direction: -1
+        })
+    );
 
     // Continuous: no X rotation limit at all.
     let spin = ext::<khr::NodePhysics>(&c.json["nodes"][n["spin"]], khr::PHYSICS)
@@ -319,4 +328,16 @@ fn unstr_schema_file_is_up_to_date() {
         std::fs::read_to_string(&path).unwrap_or_default() == expected,
         "UNSTR_robotics.schema.json is stale: run `UPDATE_SCHEMA=1 cargo test -p to_gltf`"
     );
+}
+
+#[test]
+fn an_invalid_encoder_is_a_typed_error() {
+    let text = std::fs::read_to_string(fixture())
+        .unwrap()
+        .replace("direction=\"-1\"", "direction=\"3\"");
+    let base = fixture().parent().unwrap().to_path_buf();
+    match urdf_to_glb::convert_str(&text, &base, &Options::default()) {
+        Err(to_gltf::ConvertError::BadEncoder { joint, .. }) => assert_eq!(joint, "shoulder"),
+        other => panic!("expected BadEncoder, got {:?}", other.map(|o| o.warnings)),
+    }
 }

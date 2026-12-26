@@ -237,6 +237,34 @@
       },
       "description": "`<calibration>`."
     },
+    "Encoder": {
+      "type": "object",
+      "properties": {
+        "range": {
+          "type": "number",
+          "format": "double",
+          "description": "Counts per full turn (360°)."
+        },
+        "zeroDeg": {
+          "type": "number",
+          "format": "double",
+          "description": "Encoder angle, in degrees, at the joint's zero pose."
+        },
+        "direction": {
+          "type": "integer",
+          "format": "int8",
+          "minimum": -128,
+          "maximum": 127,
+          "description": "`1` if the encoder counts up as the joint turns positively about its axis, `-1`\nif it counts down."
+        }
+      },
+      "required": [
+        "range",
+        "zeroDeg",
+        "direction"
+      ],
+      "description": "A joint's motor encoder, from `<encoder range=\"..\" zero_deg=\"..\" direction=\"..\"/>`.\n\nThe encoder counts within `range`, and the whole range is one turn (360°). The joint\nangle is `direction · wrap₁₈₀(count / range · 360 − zero_deg)` degrees."
+    },
     "Joint": {
       "type": "object",
       "properties": {
@@ -327,6 +355,17 @@
             }
           ],
           "description": "`<calibration>`."
+        },
+        "encoder": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Encoder"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`<encoder>` (a `to_gltf` URDF extension): how to turn the motor encoder's raw\ncount into this joint's position."
         }
       },
       "required": [

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bot::kits::remote::discovery::Discovery;
-use bot::kits::remote::protocol::endpoint;
+use bot::kits::remote::protocol::{endpoint, CLOUD_PORT};
 use bot::kits::visualization::protocol::{RPC_PORT, STREAM_PORT};
 use clap::{Args, Parser, Subcommand};
 use meerkat::cloud::{self, SourceKind};
@@ -108,7 +108,7 @@ enum RunError {
     Joints(#[from] joints::StartError),
     #[error("could not open the point-cloud source")]
     Source(#[from] cloud::SourceError),
-    #[error("could not start the point-cloud publisher")]
+    #[error("could not start the uplink to bot")]
     Cloud(#[from] cloud::StartError),
     #[error(transparent)]
     Install(#[from] install::InstallError),
@@ -145,10 +145,17 @@ fn run(args: &RunArgs) -> Result<(), RunError> {
         })
         .ok();
 
-    // Joints: bot → serial.
+    // Joints: bot → serial. Encoder readings: serial → uplink.
     let (tx, rx) = mpsc::sync_channel(8);
-    let serial = serial::spawn(args.serial.clone(), args.baud, rx, Arc::clone(&stop))
-        .map_err(RunError::Serial)?;
+    let (encoders_tx, encoders_rx) = mpsc::sync_channel(32);
+    let serial = serial::spawn(
+        args.serial.clone(),
+        args.baud,
+        rx,
+        encoders_tx,
+        Arc::clone(&stop),
+    )
+    .map_err(RunError::Serial)?;
     let source = match (&args.bot, &discovery) {
         (Some(host), _) => BotSource::Fixed {
             stream: endpoint(host, STREAM_PORT),
@@ -168,12 +175,14 @@ fn run(args: &RunArgs) -> Result<(), RunError> {
     };
     let joints = joints::spawn(source, tx, &stop)?;
 
-    // Point clouds: sensor → bot.
+    // Uplink to bot: encoder readings and point clouds.
     let points = cloud::spawn(
         cloud::open(args.source)?,
         args.cloud_hz,
         args.stride,
+        CLOUD_PORT,
         discovery.as_ref(),
+        encoders_rx,
         &stop,
     )?;
 

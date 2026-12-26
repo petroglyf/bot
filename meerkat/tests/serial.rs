@@ -1,7 +1,7 @@
 //! The Feather wire format (golden lines) and the synthetic point source.
 
 use meerkat::cloud::{PointSource, Synthetic};
-use meerkat::serial::{header_line, joints_line, Message};
+use meerkat::serial::{header_line, joints_line, parse_encoders, Message};
 
 #[test]
 fn header_lists_names_in_id_order() {
@@ -9,6 +9,22 @@ fn header_lists_names_in_id_order() {
     // Whitespace inside a name would split it, so it becomes `_`.
     assert_eq!(header_line(&names), "H 3 shoulder elbow wrist_yaw\n");
     assert_eq!(header_line(&[]), "H 0\n");
+}
+
+#[test]
+fn encoder_lines_parse_into_raw_counts() {
+    assert_eq!(
+        parse_encoders("E 3 2048 - 512\n"),
+        Some((3, vec![Some(2048), None, Some(512)]))
+    );
+    assert_eq!(parse_encoders("E 9"), Some((9, vec![])), "no joints yet");
+    assert_eq!(
+        parse_encoders("E 1 -12 4096"),
+        Some((1, vec![Some(-12), Some(4096)]))
+    );
+    for bad in ["J 1 0.5", "E", "E x 1", "E 1 2.5", "E 1 abc", "# E 1 2", ""] {
+        assert_eq!(parse_encoders(bad), None, "{bad:?}");
+    }
 }
 
 #[test]
@@ -99,7 +115,8 @@ fn lines_reach_the_device() {
 
     let (tx, rx) = mpsc::sync_channel(8);
     let stop = Arc::new(AtomicBool::new(false));
-    let handle = meerkat::serial::spawn(path, 115_200, rx, Arc::clone(&stop)).unwrap();
+    let (encoders_tx, _encoders_rx) = mpsc::sync_channel(8);
+    let handle = meerkat::serial::spawn(path, 115_200, rx, encoders_tx, Arc::clone(&stop)).unwrap();
     tx.send(Message::Header(vec!["a".into(), "b".into()]))
         .unwrap();
     tx.send(Message::Joints {
@@ -125,6 +142,94 @@ fn lines_reach_the_device() {
     stop.store(true, Ordering::Relaxed);
     drop(tx);
     handle.join().unwrap();
+}
+
+/// A fake Feather writes `E` lines; meerkat's serial reader parses them and the uplink
+/// publishes them, where a subscriber (standing in for `bot`) receives the raw counts.
+#[test]
+#[cfg(unix)]
+fn encoder_lines_from_the_feather_reach_the_uplink() {
+    use std::io::{Read, Write};
+    use std::os::fd::FromRawFd;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::time::{Duration, Instant};
+
+    use bot::kits::remote::protocol::{Encoders, ENCODERS_TOPIC};
+    use bot::kits::visualization::protocol::decode;
+
+    let (mut controller, mut device) = (0, 0);
+    // SAFETY: openpty fills two fresh descriptors, which this test then owns.
+    let rc = unsafe {
+        openpty(
+            &mut controller,
+            &mut device,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    assert_eq!(rc, 0, "openpty");
+    // SAFETY: ttyname returns a NUL-terminated buffer for a valid tty descriptor.
+    let path = unsafe { std::ffi::CStr::from_ptr(ttyname(device)) }
+        .to_string_lossy()
+        .into_owned();
+    // SAFETY: both descriptors are ours; File closes them on drop.
+    let (mut feather, _device) = unsafe {
+        (
+            std::fs::File::from_raw_fd(controller),
+            std::fs::File::from_raw_fd(device),
+        )
+    };
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_joints_tx, joints_rx) = mpsc::sync_channel::<Message>(8);
+    let (encoders_tx, encoders_rx) = mpsc::sync_channel(32);
+    let serial =
+        meerkat::serial::spawn(path, 115_200, joints_rx, encoders_tx, Arc::clone(&stop)).unwrap();
+    // A port of our own, so a real meerkat on this machine doesn't interfere.
+    let port = 40_000 + u16::try_from(std::process::id() % 20_000).unwrap();
+    let uplink = meerkat::cloud::spawn(
+        Box::new(Synthetic::new()),
+        0.5, // clouds every 2 s: encoder frames must not wait for them
+        16,
+        port,
+        None,
+        encoders_rx,
+        &stop,
+    )
+    .unwrap();
+
+    // Wait until meerkat has the port open (it greets the Feather first).
+    let mut greeting = [0_u8; 64];
+    let n = feather.read(&mut greeting).unwrap();
+    assert!(String::from_utf8_lossy(&greeting[..n]).contains("# meerkat"));
+
+    let ctx = zmq::Context::new();
+    let sub = ctx.socket(zmq::SUB).unwrap();
+    sub.set_subscribe(ENCODERS_TOPIC).unwrap();
+    sub.set_rcvtimeo(100).unwrap();
+    sub.connect(&format!("tcp://127.0.0.1:{port}")).unwrap();
+
+    // Keep sending until one arrives: a new subscriber misses the first few messages.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let reading = loop {
+        assert!(
+            Instant::now() < deadline,
+            "no encoder reading reached the uplink"
+        );
+        feather.write_all(b"E 3 2048 - 512\n").unwrap();
+        if let Ok(parts) = sub.recv_multipart(0) {
+            break decode::<Encoders>(&parts[1]).unwrap();
+        }
+    };
+    assert_eq!(reading.seq, 3);
+    assert_eq!(reading.counts, [Some(2048), None, Some(512)]);
+    assert!(reading.t_unix_us > 0, "stamped when read");
+
+    stop.store(true, Ordering::Relaxed);
+    serial.join().unwrap();
+    uplink.join().unwrap();
 }
 
 #[cfg(unix)]
