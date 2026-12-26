@@ -12,7 +12,6 @@ __pycache__/
 # Added by cargo
 
 /target
-Cargo.lock
 uv.lock
 bot/kits/visualization/protocol.schema.json
 bot/viz/_protocol_gen.py
