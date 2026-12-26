@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "tools/to_gltf"]
+members = [".", "tools/to_gltf", "meerkat"]
 
 [package]
 name = "bot"
@@ -35,6 +35,13 @@ rmp-serde = "1"
 schemars   = { version = "1", features = ["preserve_order"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+clap      = { version = "4", features = ["derive"] }
+# Reads the joint model (UNSTR_robotics + KHR physics) from robot glb files.
+to_gltf   = { path = "tools/to_gltf" }
+urdf-rs   = "0.10"
+mdns-sd = "0.22.0"
+serde_bytes = "0.11.19"
+gethostname = "1.1.0"
 
 [build-dependencies]
 cbindgen = "0.29"

@@ -88,6 +88,19 @@ impl Animator {
             for (slot, joint) in frame.rpos.iter_mut().zip(&anim.joints) {
                 *slot = interpolate(&joint.keyframes, t32).into();
             }
+            // Mimic joints without their own keyframes follow their master.
+            for (id, joint) in ch.joints.iter().enumerate() {
+                if let Some(m) = joint.mimic {
+                    if anim.joints[id].keyframes.is_empty() {
+                        frame.rpos[id] = m.multiplier * frame.rpos[m.joint] + m.offset;
+                    }
+                }
+            }
+            // Never publish a position outside a joint's limits: these drive hardware.
+            // (max/min rather than clamp: infinite limits and NaN must not panic.)
+            for (rpos, joint) in frame.rpos.iter_mut().zip(&ch.joints) {
+                *rpos = rpos.max(joint.lower).min(joint.upper);
+            }
             frame.count = anim.joints.len().min(JointFrame::CAPACITY) as u64;
         });
         self.writer.write(frame);

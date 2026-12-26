@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=meerkat
+Comment=Relays robot joints to a Feather and publishes point clouds
+Exec=meerkat
+Icon=meerkat
+Terminal=true
+Categories=Utility;

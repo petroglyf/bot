@@ -35,6 +35,9 @@ pub struct Options {
 /// A recovered robot.
 pub struct Output {
     pub robot: urdf_rs::Robot,
+    /// The glTF node index of every link, by link name. A joint moves the node of its
+    /// child link, so this is how a URDF joint is attached to the glTF scene.
+    pub link_nodes: HashMap<String, usize>,
     pub warnings: Vec<Warning>,
 }
 
@@ -59,6 +62,7 @@ pub fn convert(glb: &[u8], options: &Options) -> Result<Output, ConvertError> {
         options,
         warnings: Vec::new(),
         parents: parents(&json),
+        link_nodes: HashMap::new(),
     };
     reader.read()
 }
@@ -69,6 +73,7 @@ struct Reader<'a> {
     options: &'a Options,
     warnings: Vec<Warning>,
     parents: HashMap<usize, usize>,
+    link_nodes: HashMap<String, usize>,
 }
 
 fn parents(json: &Value) -> HashMap<usize, usize> {
@@ -199,6 +204,7 @@ impl Reader<'_> {
         self.read_link(root_link, &physics, &shapes, &mut robot)?;
         Ok(Output {
             robot,
+            link_nodes: self.link_nodes,
             warnings: self.warnings,
         })
     }
@@ -210,6 +216,7 @@ impl Reader<'_> {
         shapes: &khr::DocumentShapes,
         robot: &mut urdf_rs::Robot,
     ) -> Result<(), ConvertError> {
+        self.link_nodes.insert(self.name(node), node);
         let mut link = urdf_rs::Link {
             name: self.name(node),
             inertial: inertial(self.physics(node)?.motion.as_ref()),

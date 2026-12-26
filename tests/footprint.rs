@@ -11,7 +11,7 @@ use bot::ledger::{
 #[test]
 fn the_size_table_matches_the_ledger_struct() {
     let names: Vec<_> = ENTRIES.iter().map(|e| e.name).collect();
-    assert_eq!(names, ["clock", "pose"]);
+    assert_eq!(names, ["clock", "pose", "model", "cloud"]);
 
     assert_eq!(ENTRIES[0].schema_bytes, size_of::<Clock>());
     assert_eq!(ENTRIES[0].entry_bytes, size_of::<Entry<Clock>>());
@@ -44,8 +44,14 @@ fn cpp_handles_find_the_slots_of_a_zeroed_static() {
     let cpp_view = unsafe { *slot.cast::<Clock>() };
     unsafe { ledger_entry_unpin(handle) };
 
-    assert!(slot >= start.wrapping_add(size_of::<EntryHeader>()), "past the header");
-    assert!(slot.wrapping_add(size_of::<Clock>()) <= end, "inside the entry");
+    assert!(
+        slot >= start.wrapping_add(size_of::<EntryHeader>()),
+        "past the header"
+    );
+    assert!(
+        slot.wrapping_add(size_of::<Clock>()) <= end,
+        "inside the entry"
+    );
     assert_eq!(cpp_view, rust_view, "C++ and Rust see the same value");
 }
 
@@ -55,6 +61,9 @@ fn the_report_lists_every_entry_and_the_total() {
     for entry in ENTRIES {
         assert!(report.contains(entry.name), "{report}");
     }
-    assert!(report.contains(&format!("({LEDGER_BYTES} bytes)")), "{report}");
+    assert!(
+        report.contains(&format!("({LEDGER_BYTES} bytes)")),
+        "{report}"
+    );
     assert!(report.contains("16.0 GiB"), "{report}");
 }

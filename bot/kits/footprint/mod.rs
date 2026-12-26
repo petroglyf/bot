@@ -19,8 +19,18 @@ pub fn report() -> String {
 }
 
 fn render(entries: &[EntrySize], total: usize, budget: u64) -> String {
-    let name_w = entries.iter().map(|e| e.name.len()).chain([5]).max().unwrap_or(5);
-    let schema_w = entries.iter().map(|e| e.schema.len()).chain([6]).max().unwrap_or(6);
+    let name_w = entries
+        .iter()
+        .map(|e| e.name.len())
+        .chain([5])
+        .max()
+        .unwrap_or(5);
+    let schema_w = entries
+        .iter()
+        .map(|e| e.schema.len())
+        .chain([6])
+        .max()
+        .unwrap_or(6);
     let summed: usize = entries.iter().map(|e| e.entry_bytes).sum();
 
     let mut out = String::new();
@@ -44,7 +54,11 @@ fn render(entries: &[EntrySize], total: usize, budget: u64) -> String {
     }
     let _ = writeln!(out);
     let _ = writeln!(out, "entries   {}", bytes(summed as u64));
-    let _ = writeln!(out, "padding   {}", bytes(total.saturating_sub(summed) as u64));
+    let _ = writeln!(
+        out,
+        "padding   {}",
+        bytes(total.saturating_sub(summed) as u64)
+    );
     let _ = writeln!(out, "total     {}  ({total} bytes)", bytes(total as u64));
     let _ = writeln!(
         out,

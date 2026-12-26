@@ -61,6 +61,9 @@ pub enum Request {
     GetCharName,
     /// The streamed joints in id order, as [`Reply::Joints`].
     GetMotorJoints,
+    /// Every joint's kind, axis and limits in id order, as [`Reply::JointModel`]. Ask
+    /// once per connection (and again after `LoadChar`); poses carry only positions.
+    GetJointModel,
     /// Load a different `.glb` character.
     LoadChar {
         /// Path to the `.glb` file, as seen by the server.
@@ -82,6 +85,8 @@ pub enum Reply {
     Text { value: String },
     /// The streamed joints, in id order.
     Joints { joints: Vec<JointInfo> },
+    /// The full joint model, in id order.
+    JointModel { joints: Vec<JointSpec> },
     /// A 3-D point.
     Vec3 { x: f64, y: f64, z: f64 },
     /// The request failed or could not be decoded. Branch on `code`; `detail` is
@@ -97,22 +102,28 @@ pub enum ErrorCode {
     InvalidRequest,
     /// `LoadChar`: the file could not be read or is not valid glTF.
     LoadImport,
+    /// `LoadChar`: the file's `UNSTR_robotics` joint model is invalid.
+    LoadModel,
     /// `LoadChar`: an animation channel has no keyframe times.
     LoadMissingKeyframeTimes,
-    /// `LoadChar`: the file has no rotation animation.
-    LoadNoRotationAnimation,
-    /// `LoadChar`: the file animates more joints than a ledger frame holds.
+    /// `LoadChar`: the file has neither a joint model nor any animated joint.
+    LoadNoJoints,
+    /// `LoadChar`: the robot has more joints than a ledger frame holds.
     LoadTooManyJoints,
+    /// `LoadChar`: the animation moves a joint about a different axis than its model.
+    LoadAxisMismatch,
 }
 
 impl From<&crate::loader::LoadError> for ErrorCode {
     fn from(e: &crate::loader::LoadError) -> Self {
         use crate::loader::LoadError;
         match e {
-            LoadError::Import(_) => Self::LoadImport,
+            LoadError::Read { .. } | LoadError::Import(_) => Self::LoadImport,
+            LoadError::Model(_) => Self::LoadModel,
             LoadError::MissingKeyframeTimes { .. } => Self::LoadMissingKeyframeTimes,
-            LoadError::NoRotationAnimation => Self::LoadNoRotationAnimation,
+            LoadError::NoJoints => Self::LoadNoJoints,
             LoadError::TooManyJoints { .. } => Self::LoadTooManyJoints,
+            LoadError::AxisMismatch { .. } => Self::LoadAxisMismatch,
         }
     }
 }
@@ -137,11 +148,94 @@ pub struct JointInfo {
     pub name: String,
 }
 
+/// How a joint moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum JointKind {
+    /// Rotates about its axis between `lower` and `upper` (radians).
+    Revolute,
+    /// Rotates about its axis without limits.
+    Continuous,
+    /// Slides along its axis between `lower` and `upper` (metres).
+    Prismatic,
+}
+
+impl From<crate::types::JointKind> for JointKind {
+    fn from(kind: crate::types::JointKind) -> Self {
+        match kind {
+            crate::types::JointKind::Revolute => Self::Revolute,
+            crate::types::JointKind::Continuous => Self::Continuous,
+            crate::types::JointKind::Prismatic => Self::Prismatic,
+        }
+    }
+}
+
+/// A joint that copies another: `position = multiplier * position[joint] + offset`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MimicSpec {
+    /// Id of the joint being copied.
+    pub joint: u32,
+    pub multiplier: f64,
+    pub offset: f64,
+}
+
+/// One joint of the loaded robot.
+///
+/// Joint `id` is moved by `Pose::angles[id]` about (or along) `axis`, from its zero
+/// pose. The glTF node it moves is `node`, so a client poses its copy of the `.glb` with
+/// this plus the node's rest transform.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct JointSpec {
+    /// Index into [`Pose::angles`].
+    pub id: u32,
+    /// The joint's name (the URDF joint, or the animated node when inferred).
+    pub name: String,
+    /// The glTF node this joint moves.
+    pub node: String,
+    pub kind: JointKind,
+    /// Unit axis in the node's rest frame.
+    pub axis: [f64; 3],
+    /// Lowest position (radians or metres); `-inf` when unlimited.
+    pub lower: f64,
+    /// Highest position; `+inf` when unlimited.
+    pub upper: f64,
+    /// Speed limit; 0 when unknown.
+    pub velocity: f64,
+    /// Effort limit; 0 when unknown.
+    pub effort: f64,
+    /// Set when this joint copies another.
+    pub mimic: Option<MimicSpec>,
+}
+
+impl JointSpec {
+    /// The wire form of joint `id`.
+    #[must_use]
+    pub fn from_def(id: usize, def: &crate::types::JointDef) -> Self {
+        let id32 = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+        Self {
+            id: id32(id),
+            name: def.name.clone(),
+            node: def.node_name.clone(),
+            kind: def.kind.into(),
+            axis: [def.axis.x, def.axis.y, def.axis.z],
+            lower: def.lower,
+            upper: def.upper,
+            velocity: def.velocity,
+            effort: def.effort,
+            mimic: def.mimic.map(|m| MimicSpec {
+                joint: id32(m.joint),
+                multiplier: m.multiplier,
+                offset: m.offset,
+            }),
+        }
+    }
+}
+
 /// One frame of the joint stream.
 ///
-/// Each angle is a **signed rotation in radians about the joint's axis, relative to its
-/// rest pose**. Clients derive the axes and rest poses from the same `.glb` (see
-/// [`crate::kinematics`]), so only the angles travel.
+/// Each angle is a **signed position about (or along) the joint's axis, relative to its
+/// rest pose**: radians, or metres for a prismatic joint. Clients get the axes once from
+/// [`Request::GetJointModel`] and the rest poses from the same `.glb`, so only the
+/// positions travel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Pose {
     /// Pose number from the ledger, starting at 1 (one per clock tick). A repeat is a
@@ -152,7 +246,8 @@ pub struct Pose {
     /// (`Clock::elapsed_us` from [`crate::timer::clock`]). Signed so time differences
     /// can be negative; it holds ~292,000 years.
     pub t: i64,
-    /// Signed joint angles in radians, indexed by [`JointInfo::id`].
+    /// Signed joint positions (radians, or metres for prismatic joints), indexed by
+    /// joint id ([`JointSpec::id`]).
     pub angles: Vec<f64>,
 }
 

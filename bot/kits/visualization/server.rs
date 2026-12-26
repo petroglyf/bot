@@ -1,10 +1,13 @@
 //! `ZeroMQ` server: answers [`Request`]s on a REP socket ([`RPC_PORT`]) and publishes the
 //! ledger's animation pose as a [`Pose`] stream on a PUB socket ([`STREAM_PORT`]).
 //!
-//! The stream sends each new pose once (one per clock tick, 30 Hz) as soon as it appears
-//! in [`crate::anim::pose`]. While nothing changes, for example while the clock is
-//! paused, it re-sends the latest pose every [`HEARTBEAT`] so clients can tell "paused"
-//! from "disconnected".
+//! The stream runs at a **constant 30 Hz** ([`crate::timer::TICK`], on absolute
+//! deadlines so it doesn't drift): every period it sends the latest pose in
+//! [`crate::anim::pose`]. While the clock is paused the same pose (same `seq`) keeps
+//! going out, so clients can tell "paused" from "disconnected".
+//!
+//! The stream and the clock tick independently, so a pose reaches the wire up to one
+//! period after it is computed, and phase jitter can occasionally repeat or skip a `seq`.
 //!
 //! The wire encoding is msgpack; see [`super::protocol`].
 
@@ -14,17 +17,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::protocol::{
-    decode, encode, ErrorCode, JointInfo, Pose, Reply, Request, POSE_TOPIC, RPC_PORT, STREAM_PORT,
+    decode, encode, ErrorCode, JointInfo, JointSpec, Pose, Reply, Request, POSE_TOPIC, RPC_PORT,
+    STREAM_PORT,
 };
 use crate::state::SharedState;
-use crate::timer::TimerControl;
+use crate::timer::{TimerControl, TICK};
 use crate::{anim, data_pool};
 
-/// How often the stream checks the ledger for a new pose.
-const POLL_PERIOD: Duration = Duration::from_millis(5);
-
-/// While no new pose appears, the latest one is re-sent this often.
-pub const HEARTBEAT: Duration = Duration::from_millis(250);
+/// Stream period: one frame every clock tick's length (30 Hz).
+pub const STREAM_PERIOD: Duration = TICK;
 
 /// Why [`start`] failed.
 #[derive(Debug, thiserror::Error)]
@@ -111,18 +112,22 @@ fn run_rpc(sock: &zmq::Socket, stop: &AtomicBool, state: &SharedState, timer: &T
     }
 }
 
-/// PUB loop: publish each new ledger pose as `[POSE_TOPIC, Pose]`, plus a heartbeat.
+/// PUB loop: publish the latest ledger pose as `[POSE_TOPIC, Pose]` every
+/// [`STREAM_PERIOD`].
 fn run_stream(sock: &zmq::Socket, stop: &AtomicBool) {
-    let mut last_seq = 0; // ledger pose numbers start at 1
-    let mut last_send = Instant::now();
+    let mut next = Instant::now();
     while !stop.load(Ordering::Relaxed) {
-        thread::sleep(POLL_PERIOD);
+        next += STREAM_PERIOD;
+        thread::sleep(next.saturating_duration_since(Instant::now()));
+        let now = Instant::now();
+        if now > next + STREAM_PERIOD {
+            next = now; // fell behind (suspended?): skip missed frames instead of bursting
+        }
 
         // Copy the pose out so the pin is released before encoding and sending.
         let frame = *anim::pose().pin();
-        let fresh = frame.seq != last_seq;
-        if frame.seq == 0 || (!fresh && last_send.elapsed() < HEARTBEAT) {
-            continue;
+        if frame.seq == 0 {
+            continue; // nothing published yet
         }
         let pose = Pose {
             seq: frame.seq,
@@ -130,8 +135,6 @@ fn run_stream(sock: &zmq::Socket, stop: &AtomicBool) {
             t: i64::try_from(frame.t_us).unwrap_or(i64::MAX),
             angles: frame.angles().to_vec(),
         };
-        last_seq = frame.seq;
-        last_send = Instant::now();
 
         let payload = encode(&pose).expect("poses always encode");
         if sock.send(POSE_TOPIC, zmq::SNDMORE).is_ok() {
@@ -162,8 +165,19 @@ fn dispatch(request: &Request, state: &SharedState, timer: &TimerControl) -> Rep
             .unwrap_or_default(),
         },
 
+        Request::GetJointModel => Reply::JointModel {
+            joints: data_pool::with_state(|ch| {
+                ch.joints
+                    .iter()
+                    .enumerate()
+                    .map(|(id, def)| JointSpec::from_def(id, def))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        },
+
         Request::LoadChar { path } => match data_pool::load(std::path::Path::new(path)) {
-            Ok(()) => Reply::Ok,
+            Ok(_) => Reply::Ok,
             Err(e) => Reply::error(ErrorCode::from(&e), &e),
         },
 

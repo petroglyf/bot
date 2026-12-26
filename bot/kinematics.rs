@@ -1,11 +1,12 @@
 //! Kinematic model of a glTF robot: the node tree, each node's rest pose, and the
-//! single rotation axis of every animated joint.
+//! single axis of every joint.
 //!
-//! The server and the Python viewer (`bot/viz/kinematics.py`) both derive this model from
-//! the same `.glb` with the same rule, so only signed joint angles need to travel on the
-//! wire.
+//! Joint axes come from the file's `UNSTR_robotics` joint model when it has one (see
+//! [`crate::loader`]); otherwise they are inferred from the animation with the rule
+//! below. Either way only signed joint positions travel on the wire: clients get the
+//! axes once (`GetJointModel`) and the rest poses from the same `.glb`.
 //!
-//! # Joint rule
+//! # Joint rule (inferred axes)
 //!
 //! For a node with rest rotation `R` and animated rotations `q_k`:
 //!
@@ -37,13 +38,15 @@ pub struct Node {
     pub joint: Option<JointAxis>,
 }
 
-/// The rotation axis of a streamed joint.
+/// The axis of a streamed joint.
 #[derive(Clone, Copy, Debug)]
 pub struct JointAxis {
-    /// Rotation axis in the node's rest frame.
+    /// Rotation (or sliding) axis in the node's rest frame.
     pub axis: Unit<Vector3<f64>>,
-    /// Index of this joint's angle in a pose (the stream's joint id).
+    /// Index of this joint's position in a pose (the stream's joint id).
     pub id: usize,
+    /// True for a prismatic joint: it translates along `axis` instead of rotating.
+    pub slides: bool,
 }
 
 /// The kinematic model: every glTF node, indexed by its glTF node index.
@@ -79,9 +82,10 @@ impl Kinematics {
         Self { nodes }
     }
 
-    /// Mark node `node` as joint `id` rotating about `axis`.
-    pub fn set_joint(&mut self, node: usize, axis: Unit<Vector3<f64>>, id: usize) {
-        self.nodes[node].joint = Some(JointAxis { axis, id });
+    /// Mark node `node` as joint `id` rotating about `axis` (or sliding along it when
+    /// `slides`).
+    pub fn set_joint(&mut self, node: usize, axis: Unit<Vector3<f64>>, id: usize, slides: bool) {
+        self.nodes[node].joint = Some(JointAxis { axis, id, slides });
     }
 
     /// Index of the node with this exact name.
@@ -90,20 +94,27 @@ impl Kinematics {
         self.nodes.iter().position(|n| n.name == name)
     }
 
-    /// Transform of node `i` relative to its parent, for joint angles `pose` (indexed by
-    /// joint id; missing angles count as 0).
+    /// Transform of node `i` relative to its parent, for joint positions `pose`
+    /// (indexed by joint id; missing positions count as 0).
+    ///
+    /// A rotating joint is `rest ⊗ axis_angle(axis, q)`; a sliding joint keeps its rest
+    /// rotation and moves `q` along `axis` (expressed in its rest frame), as URDF does.
     #[must_use]
     pub fn local(&self, i: usize, pose: &[f64]) -> Isometry3<f64> {
         let node = &self.nodes[i];
-        let rotation = match node.joint {
-            Some(j) => joint_rotation(
-                &node.rest_r,
-                &j.axis,
-                pose.get(j.id).copied().unwrap_or(0.0),
-            ),
-            None => node.rest_r,
+        let rest = Isometry3::from_parts(Translation3::from(node.rest_t), node.rest_r);
+        let Some(j) = node.joint else {
+            return rest;
         };
-        Isometry3::from_parts(Translation3::from(node.rest_t), rotation)
+        let q = pose.get(j.id).copied().unwrap_or(0.0);
+        if j.slides {
+            rest * Translation3::from(j.axis.into_inner() * q)
+        } else {
+            Isometry3::from_parts(
+                Translation3::from(node.rest_t),
+                joint_rotation(&node.rest_r, &j.axis, q),
+            )
+        }
     }
 
     /// Forward kinematics: the world transform of every node for joint angles `pose`.

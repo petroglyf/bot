@@ -169,6 +169,9 @@ fn schema_sizes_are_registered() {
         unsafe { ledger_schema_size(name.as_ptr()) }
     };
     assert_eq!(size_of_named("Target"), size_of::<Target>());
-    assert_eq!(size_of_named("JointFrame"), (3 + 32) * 8);
+    assert_eq!(size_of_named("JointFrame"), (3 + 64) * 8);
+    // kind + axis[3] + lower, upper, velocity, effort + mimic + multiplier, offset
+    assert_eq!(size_of_named("JointSpec"), 11 * 8);
+    assert_eq!(size_of_named("JointModel"), 2 * 8 + 64 * 11 * 8);
     assert_eq!(size_of_named("NotASchema"), 0);
 }

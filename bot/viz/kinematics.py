@@ -1,7 +1,9 @@
-"""The joint model, derived from the ``.glb`` exactly as the server does it.
+"""Joint math shared with ``bot/kinematics.rs``.
 
-Mirrors ``bot/kinematics.rs`` and ``bot/loader.rs``. The server streams only signed
-angles, so both sides must derive the same joints, axes and order from the same file.
+The viewer takes each joint's node, kind and axis from the server (``GetJointModel``)
+and poses it with :func:`joint_rotation` or :func:`slide_position`. :func:`joints`
+re-derives animated joints locally the way the server infers them when a file has no
+joint model; the tests use it to check both sides agree.
 
 Joint rule, for a node with rest rotation ``R`` and animated rotations ``q_k``:
 
@@ -84,6 +86,22 @@ def axis_angle(axis: np.ndarray, angle: float) -> np.ndarray:
 def joint_rotation(rest: np.ndarray, axis: np.ndarray, angle: float) -> np.ndarray:
   """A joint's local rotation for signed ``angle``: ``rest * axis_angle(axis, angle)``."""
   return qmul(rest, axis_angle(axis, angle))
+
+
+def rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
+  """Rotate vector ``v`` by the unit ``[w, x, y, z]`` quaternion ``q``."""
+  p = np.concatenate([[0.0], np.asarray(v, dtype=np.float64)])
+  return qmul(qmul(q, p), qinv(q))[1:]
+
+
+def slide_position(
+  rest_t: np.ndarray, rest: np.ndarray, axis: np.ndarray, position: float
+) -> np.ndarray:
+  """A prismatic joint's local translation: ``rest_t + rest * (axis * position)``.
+
+  The axis is in the node's rest frame, as for rotating joints (and as in URDF).
+  """
+  return np.asarray(rest_t, dtype=np.float64) + rotate(rest, np.asarray(axis) * position)
 
 
 def joint_axis(

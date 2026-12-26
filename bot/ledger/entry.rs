@@ -206,7 +206,10 @@ impl<T: Schema> Entry<T> {
     /// Byte offset from the header to slot 0, for C++.
     const SLOT_OFFSET: u32 = {
         let offset = offset_of!(Self, slots);
-        assert!(offset <= u32::MAX as usize, "entry header offset must fit in u32");
+        assert!(
+            offset <= u32::MAX as usize,
+            "entry header offset must fit in u32"
+        );
         #[allow(clippy::cast_possible_truncation)] // checked just above
         let offset = offset as u32;
         offset

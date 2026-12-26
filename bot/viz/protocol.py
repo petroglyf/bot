@@ -19,11 +19,16 @@ from bot.viz._protocol_gen import (
   Error,
   ErrorCode,
   GetCharName,
+  GetJointModel,
   GetMotorJoints,
   JointInfo,
+  JointKind,
+  JointModel,
   Joints,
+  JointSpec,
   LoadChar,
   LookAt,
+  MimicSpec,
   Ok,
   PointAt,
   Pose,
@@ -55,11 +60,16 @@ __all__ = [
   "Error",
   "ErrorCode",
   "GetCharName",
+  "GetJointModel",
   "GetMotorJoints",
   "JointInfo",
+  "JointKind",
+  "JointModel",
+  "JointSpec",
   "Joints",
   "LoadChar",
   "LookAt",
+  "MimicSpec",
   "Ok",
   "PointAt",
   "Pose",
@@ -87,7 +97,7 @@ def encode(message: msgspec.Struct) -> bytes:
   return _encoder.encode(message)
 
 
-def decode_reply(data: bytes) -> Ok | Text | Joints | Vec3 | Error:
+def decode_reply(data: bytes) -> Reply:
   """Decode a server reply."""
   return _reply_decoder.decode(data)
 

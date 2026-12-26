@@ -1,4 +1,9 @@
-"""The Viser app: NAO's meshes in a frame tree, posed live from the server's stream."""
+"""The Viser app: a robot's meshes in a frame tree, posed live from the server's stream.
+
+The joints come from the server (``GetJointModel``): each one names the glTF node it
+moves, its kind and its axis. The viewer's own copy of the ``.glb`` supplies meshes and
+rest poses, so any robot the server can load works here too.
+"""
 
 from __future__ import annotations
 
@@ -33,6 +38,16 @@ class LinkState(enum.Enum):
   RUNNING = "running"
   PAUSED = "paused (clock stopped)"
   STALE = "stale (no frames)"
+
+
+@dataclass
+class _StreamJoint:
+  """A server joint mapped onto the local model."""
+
+  node: int
+  axis: np.ndarray
+  slides: bool
+  field: viser.GuiNumberHandle
 
 
 @dataclass
@@ -74,13 +89,12 @@ class Viewer:
       port: Port for the Viser web page.
     """
     self._model = glb.load(glb_path)
-    self._joints = kinematics.joints(self._model)
-    self._by_name = {j.name: j for j in self._joints}
+    self._node_index = {node.name: i for i, node in enumerate(self._model.nodes)}
     self._rest = [
       kinematics.rest_rotation(self._model, i) for i in range(len(self._model.nodes))
     ]
     self._link = Link(host)
-    self._stream: list[kinematics.Joint | None] = []  # stream id -> local joint
+    self._stream: list[_StreamJoint | None] = []  # stream id -> local joint
     self._connected = False
     self._state = LinkState.WAITING
     self._stats = _Stats()
@@ -125,10 +139,8 @@ class Viewer:
       self._rate = gui.add_number("Stream (Hz)", 0.0, disabled=True)
       self._drops = gui.add_number("Dropped", 0, disabled=True)
       show = gui.add_checkbox("Show frames/sensors", initial_value=False)
-    with gui.add_folder("Joint angles (deg)"):
-      self._angle_fields = [
-        gui.add_number(j.name, 0.0, disabled=True) for j in self._joints
-      ]
+    # Filled on connect, from the server's joint model.
+    self._joint_folder = gui.add_folder("Joint positions (deg / mm)")
 
     @show.on_update
     def _(_event: object) -> None:
@@ -136,18 +148,31 @@ class Viewer:
         frame.show_axes = show.value
 
   def _connect(self) -> bool:
-    """Ask the server which joints it streams and map them onto the local model."""
-    reply = self._link.request(protocol.GetMotorJoints())
-    if not isinstance(reply, protocol.Joints):
+    """Ask the server for its joint model and map it onto the local model."""
+    reply = self._link.request(protocol.GetJointModel())
+    if not isinstance(reply, protocol.JointModel):
       return False
 
+    for joint in self._stream:
+      if joint is not None:
+        joint.field.remove()
     self._stream = [None] * len(reply.joints)
-    for info in reply.joints:
-      local = self._by_name.get(info.name)
-      if local is None:
-        print(f"warning: server joint '{info.name}' is not in the local model")
-      if info.id < len(self._stream):
-        self._stream[info.id] = local
+    for spec in reply.joints:
+      node = self._node_index.get(spec.node)
+      if node is None or spec.id >= len(self._stream):
+        print(
+          f"warning: server joint '{spec.name}' moves node '{spec.node}', "
+          "which is not in this model"
+        )
+        continue
+      with self._joint_folder:
+        field = self._server.gui.add_number(spec.name, 0.0, disabled=True)
+      self._stream[spec.id] = _StreamJoint(
+        node=node,
+        axis=np.asarray(spec.axis, dtype=np.float64),
+        slides=spec.kind == protocol.JointKind.Prismatic,
+        field=field,
+      )
 
     name = self._link.request(protocol.GetCharName())
     self._character.value = name.value if isinstance(name, protocol.Text) else "?"
@@ -155,15 +180,23 @@ class Viewer:
     return True
 
   def _apply(self, pose: protocol.Pose) -> None:
-    """Pose the robot: set each streamed joint's local rotation."""
+    """Pose the robot: rotate (or slide) each streamed joint's node."""
     with self._server.atomic():
-      for stream_id, angle in enumerate(pose.angles):
+      for stream_id, position in enumerate(pose.angles):
         joint = self._stream[stream_id] if stream_id < len(self._stream) else None
         if joint is None:
           continue
-        wxyz = kinematics.joint_rotation(self._rest[joint.node], joint.axis, angle)
-        self._frames[joint.node].wxyz = wxyz
-        self._angle_fields[joint.id].value = round(math.degrees(angle), 2)
+        rest = self._rest[joint.node]
+        if joint.slides:
+          self._frames[joint.node].position = kinematics.slide_position(
+            self._model.nodes[joint.node].translation, rest, joint.axis, position
+          )
+          joint.field.value = round(position * 1000.0, 1)
+        else:
+          self._frames[joint.node].wxyz = kinematics.joint_rotation(
+            rest, joint.axis, position
+          )
+          joint.field.value = round(math.degrees(position), 2)
 
   def _track(self, poses: list[protocol.Pose], now: float) -> None:
     """Update drop, rate and paused tracking from received frames.
@@ -224,10 +257,10 @@ class Viewer:
 
 
 def check(glb_path: Path, host: str) -> int:
-  """Compare the local joint model with a running server, then exit.
+  """Compare a running server's joint model with the local ``.glb``, then exit.
 
-  Checks that the server streams the same joints in the same order, and that one
-  received frame's angles lie within each joint's keyframe range.
+  Checks that every server joint moves a node that exists in the local file, and that
+  one received frame's positions lie within each joint's limits.
 
   Args:
     glb_path: The robot ``.glb``.
@@ -236,14 +269,14 @@ def check(glb_path: Path, host: str) -> int:
   Returns:
     A process exit code: 0 when every joint agrees.
   """
-  local = kinematics.joints(glb.load(glb_path))
+  nodes = {node.name for node in glb.load(glb_path).nodes}
   link = Link(host)
   try:
     reply = None
     deadline = time.monotonic() + 3.0
-    while not isinstance(reply, protocol.Joints) and time.monotonic() < deadline:
-      reply = link.request(protocol.GetMotorJoints())
-    if not isinstance(reply, protocol.Joints):
+    while not isinstance(reply, protocol.JointModel) and time.monotonic() < deadline:
+      reply = link.request(protocol.GetJointModel())
+    if not isinstance(reply, protocol.JointModel):
       print(f"no reply from tcp://{host}:{protocol.RPC_PORT}")
       return 1
 
@@ -254,25 +287,26 @@ def check(glb_path: Path, host: str) -> int:
     if not poses:
       print(f"no frames from tcp://{host}:{protocol.STREAM_PORT}")
       return 1
-    angles = poses[-1].angles
+    positions = poses[-1].angles
   finally:
     link.close()
 
-  remote = {info.id: info.name for info in reply.joints}
   agree = 0
-  print(f"{'id':>3}  {'local':<16}{'server':<16}{'angle':>8}  {'range':<17} result")
-  for joint in local:
-    server_name = remote.get(joint.id, "-")
-    angle = angles[joint.id] if joint.id < len(angles) else math.nan
-    lo, hi = float(np.min(joint.angles)), float(np.max(joint.angles))
-    ok = server_name == joint.name and lo - 1e-3 <= angle <= hi + 1e-3
+  print(
+    f"{'id':>3}  {'joint':<20}{'node':<20}{'kind':<11}{'position':>9}  "
+    f"{'limits':<19} result"
+  )
+  for spec in reply.joints:
+    position = positions[spec.id] if spec.id < len(positions) else math.nan
+    in_limits = spec.lower - 1e-3 <= position <= spec.upper + 1e-3
+    ok = spec.node in nodes and in_limits
     agree += ok
     print(
-      f"{joint.id:>3}  {joint.name:<16}{server_name:<16}{angle:>8.3f}  "
-      f"[{lo:+.3f}, {hi:+.3f}]  {'ok' if ok else 'MISMATCH'}"
+      f"{spec.id:>3}  {spec.name:<20}{spec.node:<20}{spec.kind.value:<11}"
+      f"{position:>9.3f}  "
+      f"[{spec.lower:+.3f}, {spec.upper:+.3f}]  {'ok' if ok else 'MISMATCH'}"
     )
-  extra = len(remote) - len(local)
-  if extra:
-    print(f"server streams {len(remote)} joints, local model has {len(local)}")
-  print(f"{agree}/{len(local)} joints agree")
-  return 0 if agree == len(local) and extra == 0 else 1
+  if len(positions) != len(reply.joints):
+    print(f"server streams {len(positions)} positions for {len(reply.joints)} joints")
+  print(f"{agree}/{len(reply.joints)} joints agree")
+  return 0 if agree == len(reply.joints) == len(positions) else 1

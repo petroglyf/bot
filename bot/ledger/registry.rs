@@ -27,7 +27,7 @@
 use std::mem::size_of;
 
 use super::entry::Entry;
-use super::schema::{Clock, JointFrame};
+use super::schema::{Clock, JointFrame, JointModel, PointCloud};
 
 /// Most memory the ledger may use: 16 GiB. Going over it is a compile error.
 pub const BUDGET_BYTES: u64 = 16 << 30;
@@ -86,6 +86,11 @@ ledger! {
     clock: Clock,
     /// The latest animation pose, written by [`crate::anim`].
     pose: JointFrame,
+    /// The loaded robot's joints (kind, axis, limits), written by [`crate::data_pool`]
+    /// on every load.
+    model: JointModel,
+    /// The latest point cloud from `meerkat`, written by [`crate::kits::remote::cloud`].
+    cloud: PointCloud,
 }
 
 /// Exact size of the ledger in bytes, padding between entries included.

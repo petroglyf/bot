@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 
 use bot::kits::visualization::protocol::{
-    decode, encode, json_schema_text, ErrorCode, JointInfo, Pose, Reply, Request, SCHEMA_PATH,
+    decode, encode, json_schema_text, ErrorCode, JointInfo, JointKind, JointSpec, MimicSpec, Pose,
+    Reply, Request, SCHEMA_PATH,
 };
 
 /// The committed schema must match `protocol.rs`. Run `UPDATE_SCHEMA=1 cargo test` to
@@ -58,6 +59,7 @@ fn every_request_round_trips() {
         Request::StopAnim,
         Request::GetCharName,
         Request::GetMotorJoints,
+        Request::GetJointModel,
         Request::LoadChar {
             path: "nao.glb".into(),
         },
@@ -88,6 +90,38 @@ fn every_reply_round_trips() {
                 id: 0,
                 name: "LShoulder".into(),
             }],
+        },
+        Reply::JointModel {
+            joints: vec![
+                JointSpec {
+                    id: 0,
+                    name: "shoulder".into(),
+                    node: "arm".into(),
+                    kind: JointKind::Revolute,
+                    axis: [0.0, 0.6, 0.8],
+                    lower: -1.5,
+                    upper: 1.5,
+                    velocity: 2.0,
+                    effort: 10.0,
+                    mimic: None,
+                },
+                JointSpec {
+                    id: 1,
+                    name: "spin".into(),
+                    node: "wheel".into(),
+                    kind: JointKind::Continuous,
+                    axis: [-1.0, 0.0, 0.0],
+                    lower: f64::NEG_INFINITY,
+                    upper: f64::INFINITY,
+                    velocity: 0.0,
+                    effort: 0.0,
+                    mimic: Some(MimicSpec {
+                        joint: 0,
+                        multiplier: -2.0,
+                        offset: 0.1,
+                    }),
+                },
+            ],
         },
         Reply::Vec3 {
             x: 1.0,
@@ -142,7 +176,7 @@ fn unit_variants_are_tagged_maps() {
 fn load_failures_become_typed_codes() {
     let err = bot::loader::load_character(std::path::Path::new("does-not-exist.glb"))
         .expect_err("missing file");
-    assert!(matches!(err, bot::loader::LoadError::Import(_)));
+    assert!(matches!(err, bot::loader::LoadError::Read { .. }));
 
     let Reply::Error { code, detail } = Reply::error(ErrorCode::from(&err), &err) else {
         panic!("expected an error reply");
@@ -150,7 +184,7 @@ fn load_failures_become_typed_codes() {
     assert_eq!(code, ErrorCode::LoadImport);
     // The detail carries the whole cause chain, for humans.
     assert!(
-        detail.starts_with("could not import the glTF file: "),
+        detail.starts_with("could not read does-not-exist.glb: "),
         "{detail}"
     );
 
