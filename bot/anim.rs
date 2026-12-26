@@ -13,26 +13,16 @@
 //! ([`crate::behavior::BehaviorExecutive`]). Either computes one pose per clock tick, so
 //! pausing the clock ([`crate::timer::TimerControl::pause`]) pauses the motion: no new
 //! poses are published until the clock resumes.
-//!
-//! C++ reads the same entry through `ledger_anim_pose()` and
-//! `ledger::ReadGuard<JointFrame>`.
 
 use crate::data_pool;
-use crate::ledger::{Clock, Entry, EntryHeader, JointFrame, WriterBusy, LEDGER};
+use crate::ledger::{Clock, Entry, JointFrame, WriterBusy, LEDGER};
 use crate::motion::{MotorControl, Targets};
 use crate::types::Joint;
 
 /// The global pose entry (`LEDGER.pose`). Pin it to read the latest pose from anywhere.
-/// It lives in the static ledger, so its C++ handle is valid forever.
 #[must_use]
 pub fn pose() -> &'static Entry<JointFrame> {
     &LEDGER.pose
-}
-
-/// The global pose as a C++ handle (`EntryHeader*`). Valid for the whole process.
-#[no_mangle]
-pub extern "C" fn ledger_anim_pose() -> *mut EntryHeader {
-    pose().as_handle()
 }
 
 /// The low-level driver: plays the loaded animation on every joint, looping, through

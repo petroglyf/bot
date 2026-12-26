@@ -12,7 +12,7 @@
 //! [`LEDGER`] is a plain `static` of all-zero bytes. That means:
 //!
 //! - no lazy initialization: it is ready before `main` runs;
-//! - it never moves, so C++ handles to its entries stay valid for the whole process;
+//! - it never moves, so `&'static` references to its entries are always valid;
 //! - it goes in the executable's zero-fill section (`.bss` / `__bss`), so even a
 //!   multi-gigabyte ledger adds nothing to the file on disk. The OS reserves the
 //!   address space at load time and backs pages with RAM as they are first written.

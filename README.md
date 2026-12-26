@@ -64,9 +64,9 @@ uses the behavior layer, starting one looping animation.
                  LEDGER.pose ── 30 Hz stream ──► viewer, meerkat
 ```
 
-- **The ledger** ([`bot/ledger/`](bot/ledger/mod.rs)) is fixed-layout, double-buffered
-  shared memory, readable from Rust and C++ (`include/ledger.h`). Every entry is
-  declared in [`registry.rs`](bot/ledger/registry.rs):
+- **The ledger** ([`bot/ledger/`](bot/ledger/mod.rs)) is fixed-size, double-buffered
+  shared memory: readers get a stable view and the single writer never blocks. Every
+  entry is declared in [`registry.rs`](bot/ledger/registry.rs):
 
   | Entry | Contents | Written by |
   |---|---|---|

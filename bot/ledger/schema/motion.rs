@@ -17,9 +17,8 @@ pub struct JointFrame {
     /// Number of valid entries in `rpos`.
     pub count: u64,
     /// Joint positions indexed by joint id: radians for rotating joints, metres for
-    /// prismatic ones. Only the first `count` are meaningful. (A literal length, because
-    /// cbindgen can't evaluate `JointFrame::CAPACITY` for the C++ header.)
-    pub rpos: [f64; 64],
+    /// prismatic ones. Only the first `count` are meaningful.
+    pub rpos: [f64; MAX_JOINTS],
 }
 
 // `Default` is only derived for arrays of up to 32 elements; all-zero is the default.
@@ -29,16 +28,14 @@ impl Default for JointFrame {
     }
 }
 
-impl JointFrame {
-    /// Most joints a robot can have: the length of [`JointFrame::rpos`] and
-    /// [`JointModel::joints`].
-    pub const CAPACITY: usize = 64;
-}
+/// Most joints a robot can have: the length of [`JointFrame::rpos`] and
+/// [`JointModel::joints`].
+pub const MAX_JOINTS: usize = 64;
 
-// The literal array lengths must equal CAPACITY.
-const _: () = assert!(size_of::<[f64; 64]>() == JointFrame::CAPACITY * size_of::<f64>());
-const _: () =
-    assert!(size_of::<[JointSpec; 64]>() == JointFrame::CAPACITY * size_of::<JointSpec>());
+impl JointFrame {
+    /// [`MAX_JOINTS`].
+    pub const CAPACITY: usize = MAX_JOINTS;
+}
 
 /// How a joint moves. Stored as [`JointSpec::kind`].
 pub mod joint_kind {
@@ -90,7 +87,7 @@ pub struct JointModel {
     /// Number of valid entries in `joints`.
     pub count: u64,
     /// The joints, indexed by joint id; only the first `count` are meaningful.
-    pub joints: [JointSpec; 64],
+    pub joints: [JointSpec; MAX_JOINTS],
 }
 
 impl Default for JointModel {

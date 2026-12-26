@@ -2,7 +2,7 @@
 //! joints, guarded by `OnceLock` + `Mutex` for concurrent access.
 //!
 //! Every load also publishes the joint model to the ledger (`LEDGER.model`), so other
-//! code (and C++) can read joint kinds, axes and limits without this lock.
+//! code can read joint kinds, axes and limits without this lock.
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};

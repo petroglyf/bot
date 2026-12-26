@@ -1,10 +1,10 @@
 //! `bot`: the robot animation server, the ledger, and the kits built on them.
 //!
-//! Everything lives in the library so the `bot` binary, the integration tests and C++
-//! (through `libbot.a`) share one build. The Python viewer in `bot/viz/` talks to the
+//! Everything lives in the library so the `bot` binary, the examples and the integration
+//! tests share one build. The Python viewer in `bot/viz/` talks to the
 //! server over the wire protocol in [`kits::visualization::protocol`].
 //!
-//! - [`ledger`]: double-buffered, fixed-layout shared memory (Rust and C++).
+//! - [`ledger`]: double-buffered, fixed-size shared memory for parallel functions.
 //! - [`timer`]: the global 30 Hz clock, published to the ledger.
 //! - [`loader`] and [`kinematics`]: read a glTF robot and its joint model.
 //! - [`motion`]: motor control: idle pose, speed and joint limits, then the ledger pose.

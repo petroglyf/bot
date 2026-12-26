@@ -1,15 +1,9 @@
-//! Behavioural tests for the ledger's double-buffer protocol and its C ABI.
+//! Behavioural tests for the ledger's double-buffer protocol.
 
-use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bot::ledger::ffi::{
-    ledger_entry_claim_writer, ledger_entry_free, ledger_entry_new, ledger_entry_pin,
-    ledger_entry_release_writer, ledger_entry_unpin, ledger_entry_write_begin,
-    ledger_entry_write_commit, ledger_schema_size,
-};
 use bot::ledger::{Entry, Target, WriterBusy};
 
 fn target(n: f64) -> Target {
@@ -119,59 +113,4 @@ fn only_one_writer_at_a_time() {
     assert_eq!(entry.writer().err(), Some(WriterBusy));
     drop(first);
     assert!(entry.writer().is_ok());
-}
-
-/// Drive a Rust-owned entry purely through the C ABI, as C++ would.
-#[test]
-fn ffi_round_trip_on_rust_owned_entry() {
-    let entry = Box::new(Entry::new(target(0.0)));
-    let handle = entry.as_handle();
-
-    unsafe {
-        assert!(ledger_entry_claim_writer(handle));
-        assert!(!ledger_entry_claim_writer(handle));
-
-        let back = ledger_entry_write_begin(handle).cast::<Target>();
-        (*back).x = 9.0;
-        ledger_entry_write_commit(handle);
-
-        let front = ledger_entry_pin(handle).cast::<Target>();
-        assert_eq!((*front).x, 9.0);
-        ledger_entry_unpin(handle);
-
-        ledger_entry_release_writer(handle);
-        ledger_entry_free(handle); // no-op: Rust owns this entry
-    }
-
-    // The Rust API sees what the C ABI wrote.
-    assert_eq!(entry.pin().x, 9.0);
-}
-
-/// Entries allocated through the C ABI start zeroed and can be freed.
-#[test]
-fn ffi_allocated_entry() {
-    let handle = ledger_entry_new(size_of::<Target>(), align_of::<Target>());
-    assert!(!handle.is_null());
-    unsafe {
-        let front = ledger_entry_pin(handle).cast::<Target>();
-        assert_eq!(*front, Target::default());
-        ledger_entry_unpin(handle);
-        ledger_entry_free(handle);
-    }
-    assert!(ledger_entry_new(0, 8).is_null());
-    assert!(ledger_entry_new(8, 3).is_null());
-}
-
-#[test]
-fn schema_sizes_are_registered() {
-    let size_of_named = |name: &str| {
-        let name = CString::new(name).unwrap();
-        unsafe { ledger_schema_size(name.as_ptr()) }
-    };
-    assert_eq!(size_of_named("Target"), size_of::<Target>());
-    assert_eq!(size_of_named("JointFrame"), (3 + 64) * 8);
-    // kind + axis[3] + lower, upper, velocity, effort + mimic + multiplier, offset
-    assert_eq!(size_of_named("JointSpec"), 11 * 8);
-    assert_eq!(size_of_named("JointModel"), 2 * 8 + 64 * 11 * 8);
-    assert_eq!(size_of_named("NotASchema"), 0);
 }
