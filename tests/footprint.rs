@@ -11,7 +11,10 @@ use bot::ledger::{
 #[test]
 fn the_size_table_matches_the_ledger_struct() {
     let names: Vec<_> = ENTRIES.iter().map(|e| e.name).collect();
-    assert_eq!(names, ["clock", "pose", "model", "cloud"]);
+    assert_eq!(
+        names,
+        ["clock", "pose", "model", "cloud", "look_at", "point_at"]
+    );
 
     assert_eq!(ENTRIES[0].schema_bytes, size_of::<Clock>());
     assert_eq!(ENTRIES[0].entry_bytes, size_of::<Entry<Clock>>());

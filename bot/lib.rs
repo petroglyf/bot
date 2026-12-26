@@ -7,7 +7,10 @@
 //! - [`ledger`]: double-buffered, fixed-layout shared memory (Rust and C++).
 //! - [`timer`]: the global 30 Hz clock, published to the ledger.
 //! - [`loader`] and [`kinematics`]: read a glTF robot and its joint model.
-//! - [`anim`], [`data_pool`], [`state`]: runtime state for the server.
+//! - [`motion`]: motor control: idle pose, speed and joint limits, then the ledger pose.
+//! - [`anim`]: the low-level driver (looping animation); [`behavior`]: the high-level
+//!   one (actions, events, resources), which takes over the motors at startup.
+//! - [`data_pool`], [`state`]: runtime state for the server.
 //! - [`kits`]: feature kits, such as the visualization server.
 
 #![deny(clippy::all)]
@@ -15,11 +18,13 @@
 #![allow(clippy::module_name_repetitions)]
 
 pub mod anim;
+pub mod behavior;
 pub mod data_pool;
 pub mod kinematics;
 pub mod kits;
 pub mod ledger;
 pub mod loader;
+pub mod motion;
 pub mod state;
 pub mod timer;
 pub mod types;
