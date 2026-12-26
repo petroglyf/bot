@@ -1,0 +1,23 @@
+[package]
+name = "meerkat"
+version = "0.1.0"
+edition = "2021"
+description = "Robot-side companion to bot: relays joints to a Feather over serial and publishes point clouds"
+license = "MIT"
+
+[dependencies]
+# Shared protocols, discovery and msgpack helpers.
+bot        = { path = ".." }
+zmq        = "0.10.0"
+clap       = { version = "4", features = ["derive", "env"] }
+# No default features: skips libudev (port enumeration), which we don't need.
+serialport = { version = "4.10", default-features = false }
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror  = "2"
+ctrlc      = { version = "3.4", features = ["termination"] } # SIGTERM too: systemd stops services with it
+
+[features]
+# Real Azure Kinect DK point clouds through libk4a (Sensor SDK 1.4 or the Orbbec K4A
+# wrapper). Needs the SDK installed; see meerkat/KINECT.md.
+kinect = []

@@ -3,10 +3,18 @@
 .cache/
 build/
 html/
-src/gen/
+/include/ledger.h
 *.pyc
+__pycache__/
+.venv/
 
 
 # Added by cargo
 
 /target
+uv.lock
+bot/kits/visualization/protocol.schema.json
+bot/viz/_protocol_gen.py
+
+# meerkat AppImage builds
+/dist
