@@ -28,14 +28,28 @@ struct Asset {
 }
 
 /// Everything `cargo xtask fetch` downloads.
-const ASSETS: &[Asset] = &[Asset {
-    path: "nao.glb",
-    // Google Drive's direct-download form of the shared file (a `/view` link returns an
-    // HTML page, not the file).
-    url: Some("https://drive.google.com/uc?export=download&id=12UsMmhB3sNACL5rweGtlpD4Dlu3JymIQ"),
-    sha256: Some("4ebb9ddffcb5624ca4b031b5e71757d7eab0cc1c0556619653a3bc7c82f5c823"),
-    about: "the default robot for `cargo run`, and tests/kinematics.rs + tests/anim.rs",
-}];
+const ASSETS: &[Asset] = &[
+    Asset {
+        path: "nao.glb",
+        // Google Drive's direct-download form of the shared file (a `/view` link returns an
+        // HTML page, not the file).
+        url: Some(
+            "https://drive.google.com/uc?export=download&id=12UsMmhB3sNACL5rweGtlpD4Dlu3JymIQ",
+        ),
+        sha256: Some("4ebb9ddffcb5624ca4b031b5e71757d7eab0cc1c0556619653a3bc7c82f5c823"),
+        about: "the default robot for `cargo run`, and tests/kinematics.rs + tests/anim.rs",
+    },
+    Asset {
+        path: "mycobot_280.glb",
+        // The myCobot 280 Arduino, converted with `to_gltf` from Elephant Robotics'
+        // mycobot_ros URDF (noetic @ e275d8b). Google Drive's direct-download form.
+        url: Some(
+            "https://drive.google.com/uc?export=download&id=1d_pW02oQooErz3uLqWoBohCuS3Qazcos",
+        ),
+        sha256: Some("6aa81f62cc4d4af4cd08b340c0ff591b390efce658ac47c627843924503158e8"),
+        about: "the myCobot 280 Arduino arm (`cargo run -- mycobot_280.glb`)",
+    },
+];
 
 /// What `clean` removes besides `cargo clean`: tool caches that are rebuilt on demand
 /// (`uv run` recreates `.venv`). Every `__pycache__` below the repo is removed too.
