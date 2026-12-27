@@ -8,50 +8,44 @@
 //! println!("pose {} at {} µs: {:?}", pose.seq, pose.t_us, pose.angles());
 //! ```
 //!
-//! [`Animator`] holds the entry's single writer. It computes one pose per clock tick,
-//! so pausing the clock ([`crate::timer::TimerControl::pause`]) pauses the animation:
-//! no new poses are published until the clock resumes.
-//!
-//! C++ reads the same entry through `ledger_anim_pose()` and
-//! `ledger::ReadGuard<JointFrame>`.
+//! The entry's single writer is a [`MotorControl`], owned by whichever driver runs the
+//! robot: the low-level [`Animator`] here, or the behavior layer
+//! ([`crate::behavior::BehaviorExecutive`]). Either computes one pose per clock tick, so
+//! pausing the clock ([`crate::timer::TimerControl::pause`]) pauses the motion: no new
+//! poses are published until the clock resumes.
 
 use crate::data_pool;
-use crate::ledger::{Clock, Entry, EntryHeader, JointFrame, Writer, WriterBusy, LEDGER};
+use crate::ledger::{Clock, Entry, JointFrame, WriterBusy, LEDGER};
+use crate::motion::{MotorControl, Targets};
+use crate::types::Joint;
 
 /// The global pose entry (`LEDGER.pose`). Pin it to read the latest pose from anywhere.
-/// It lives in the static ledger, so its C++ handle is valid forever.
 #[must_use]
 pub fn pose() -> &'static Entry<JointFrame> {
     &LEDGER.pose
 }
 
-/// The global pose as a C++ handle (`EntryHeader*`). Valid for the whole process.
-#[no_mangle]
-pub extern "C" fn ledger_anim_pose() -> *mut EntryHeader {
-    pose().as_handle()
-}
-
-/// Publishes the loaded animation to [`pose`], one pose per clock tick.
+/// The low-level driver: plays the loaded animation on every joint, looping, through
+/// [`MotorControl`] (so idle, speed limits and joint limits still apply).
 ///
-/// Currently plays a single looping animation (all of the character's joint tracks).
+/// Use it when no behavior layer is wanted; [`crate::behavior::BehaviorExecutive`] is
+/// the high-level alternative, and the two can't run at once (each owns the motors).
 pub struct Animator {
-    writer: Writer<'static, JointFrame>,
+    motor: MotorControl,
     /// The clock tick of the last published pose.
     last_tick: Option<u64>,
-    seq: u64,
 }
 
 impl Animator {
-    /// Claim the pose entry's writer.
+    /// Take over the motors.
     ///
     /// # Errors
     ///
-    /// [`WriterBusy`] if another `Animator` already owns the pose.
+    /// [`WriterBusy`] if another driver already controls them.
     pub fn new() -> Result<Self, WriterBusy> {
         Ok(Self {
-            writer: pose().writer()?,
+            motor: MotorControl::claim()?,
             last_tick: None,
-            seq: 0,
         })
     }
 
@@ -65,66 +59,47 @@ impl Animator {
             return false;
         }
         self.last_tick = Some(clock.ticks);
-        self.seq += 1;
 
-        let mut frame = JointFrame {
-            t_us: clock.elapsed_us,
-            seq: self.seq,
-            ..JointFrame::default()
-        };
+        let mut targets = Targets::new();
         data_pool::with_state(|ch| {
-            let anim = &ch.animation;
-            let t = clock.elapsed_secs();
-            let looped_t = if anim.duration > 0.0 {
-                t % anim.duration
-            } else {
-                0.0
-            };
-            // Keyframe times are f32, so narrowing here is intentional.
-            #[allow(clippy::cast_possible_truncation)]
-            let t32 = looped_t as f32;
-
-            // The loader guarantees at most CAPACITY joints.
-            for (slot, joint) in frame.rpos.iter_mut().zip(&anim.joints) {
-                *slot = interpolate(&joint.keyframes, t32).into();
-            }
-            // Mimic joints without their own keyframes follow their master.
-            for (id, joint) in ch.joints.iter().enumerate() {
-                if let Some(m) = joint.mimic {
-                    if anim.joints[id].keyframes.is_empty() {
-                        frame.rpos[id] = m.multiplier * frame.rpos[m.joint] + m.offset;
-                    }
+            let t = looped(clock.elapsed_secs(), ch.animation.duration);
+            for (id, joint) in ch.animation.joints.iter().enumerate() {
+                if let Some(q) = sample(&joint.keyframes, t) {
+                    targets.set(id, q);
                 }
             }
-            // Never publish a position outside a joint's limits: these drive hardware.
-            // (max/min rather than clamp: infinite limits and NaN must not panic.)
-            for (rpos, joint) in frame.rpos.iter_mut().zip(&ch.joints) {
-                *rpos = rpos.max(joint.lower).min(joint.upper);
-            }
-            frame.count = anim.joints.len().min(JointFrame::CAPACITY) as u64;
         });
-        self.writer.write(frame);
+        self.motor.tick(clock, &targets);
         true
     }
 }
 
-/// Linear interpolation between two adjacent keyframes.
-fn interpolate(keyframes: &[crate::types::Joint], t: f32) -> f32 {
-    if keyframes.is_empty() {
-        return 0.0;
+/// `t` wrapped into `[0, duration)` (0 for an empty animation).
+#[must_use]
+pub fn looped(t: f64, duration: f64) -> f64 {
+    if duration > 0.0 {
+        t % duration
+    } else {
+        0.0
     }
-    if keyframes.len() == 1 || t <= keyframes[0].t {
-        return keyframes[0].rpos;
-    }
-    let last = keyframes.last().unwrap();
-    if t >= last.t {
-        return last.rpos;
-    }
+}
 
-    // Find the surrounding pair
+/// A joint's position at `t` seconds, by linear interpolation between keyframes; `None`
+/// for a joint without keyframes (it isn't animated).
+#[must_use]
+pub fn sample(keyframes: &[Joint], t: f64) -> Option<f64> {
+    // Keyframe times are f32, so narrowing here is intentional.
+    #[allow(clippy::cast_possible_truncation)]
+    let t = t as f32;
+    let (first, last) = (keyframes.first()?, keyframes.last()?);
+    if keyframes.len() == 1 || t <= first.t {
+        return Some(first.rpos.into());
+    }
+    if t >= last.t {
+        return Some(last.rpos.into());
+    }
     let idx = keyframes.partition_point(|k| k.t <= t).saturating_sub(1);
-    let a = &keyframes[idx];
-    let b = &keyframes[idx + 1];
+    let (a, b) = (&keyframes[idx], &keyframes[idx + 1]);
     let alpha = (t - a.t) / (b.t - a.t);
-    a.rpos + alpha * (b.rpos - a.rpos)
+    Some((a.rpos + alpha * (b.rpos - a.rpos)).into())
 }

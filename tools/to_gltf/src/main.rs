@@ -134,7 +134,10 @@ fn run(command: Command) -> Result<Vec<Warning>, ConvertError> {
                 None => None,
             };
             let out = glb_to_urdf::convert(&read(&glb)?, &glb_to_urdf::Options { export_meshes })?;
-            let text = urdf_rs::write_to_string(&out.robot)?;
+            let text = to_gltf::encoder::with_encoders(
+                &urdf_rs::write_to_string(&out.robot)?,
+                &out.encoders,
+            );
             write(&output, text.as_bytes())?;
             println!("wrote {}", output.display());
             Ok(out.warnings)

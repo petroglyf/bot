@@ -48,6 +48,8 @@ class _StreamJoint:
   axis: np.ndarray
   slides: bool
   field: viser.GuiNumberHandle
+  # Only for joints with a motor encoder: its measured position.
+  measured_field: viser.GuiNumberHandle | None = None
 
 
 @dataclass
@@ -139,6 +141,8 @@ class Viewer:
       self._rate = gui.add_number("Stream (Hz)", 0.0, disabled=True)
       self._drops = gui.add_number("Dropped", 0, disabled=True)
       show = gui.add_checkbox("Show frames/sensors", initial_value=False)
+      # Pose from the motor encoders' measured positions where they exist.
+      self._from_encoders = gui.add_checkbox("Pose from encoders", initial_value=False)
     # Filled on connect, from the server's joint model.
     self._joint_folder = gui.add_folder("Joint positions (deg / mm)")
 
@@ -156,6 +160,8 @@ class Viewer:
     for joint in self._stream:
       if joint is not None:
         joint.field.remove()
+        if joint.measured_field is not None:
+          joint.measured_field.remove()
     self._stream = [None] * len(reply.joints)
     for spec in reply.joints:
       node = self._node_index.get(spec.node)
@@ -167,11 +173,17 @@ class Viewer:
         continue
       with self._joint_folder:
         field = self._server.gui.add_number(spec.name, 0.0, disabled=True)
+        measured_field = (
+          self._server.gui.add_number(f"{spec.name} (measured)", 0.0, disabled=True)
+          if spec.encoder is not None
+          else None
+        )
       self._stream[spec.id] = _StreamJoint(
         node=node,
         axis=np.asarray(spec.axis, dtype=np.float64),
         slides=spec.kind == protocol.JointKind.Prismatic,
         field=field,
+        measured_field=measured_field,
       )
 
     name = self._link.request(protocol.GetCharName())
@@ -180,12 +192,23 @@ class Viewer:
     return True
 
   def _apply(self, pose: protocol.Pose) -> None:
-    """Pose the robot: rotate (or slide) each streamed joint's node."""
+    """Pose the robot: rotate (or slide) each streamed joint's node.
+
+    Normally from the commanded positions; with "Pose from encoders" checked, from the
+    measured ones wherever a joint has a fresh reading (NaN means it has none).
+    """
     with self._server.atomic():
-      for stream_id, position in enumerate(pose.angles):
+      for stream_id, commanded in enumerate(pose.angles):
         joint = self._stream[stream_id] if stream_id < len(self._stream) else None
         if joint is None:
           continue
+        measured = (
+          pose.measured[stream_id] if stream_id < len(pose.measured) else math.nan
+        )
+        if joint.measured_field is not None and not math.isnan(measured):
+          joint.measured_field.value = round(math.degrees(measured), 2)
+        use_measured = self._from_encoders.value and not math.isnan(measured)
+        position = measured if use_measured else commanded
         rest = self._rest[joint.node]
         if joint.slides:
           self._frames[joint.node].position = kinematics.slide_position(

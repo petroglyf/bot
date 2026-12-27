@@ -31,15 +31,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bot::kits::remote::cloud;
+use bot::behavior::{AnimAction, Behavior, BehaviorExecutive};
 use bot::kits::remote::discovery::Discovery;
 use bot::kits::remote::protocol::{endpoint, BOT_SERVICE, CLOUD_PORT, TXT_RPC_PORT};
+use bot::kits::remote::uplink;
 use bot::kits::visualization::protocol::{RPC_PORT, STREAM_PORT};
 use bot::kits::visualization::server::{self, ServerError};
 use bot::ledger::WriterBusy;
 use bot::loader::{LoadError, ModelSource};
+use bot::motion::MotorControl;
 use bot::timer::TimerError;
-use bot::{anim, data_pool, state, timer};
+use bot::{data_pool, state, timer};
 use clap::Parser;
 
 /// The robot animation server.
@@ -69,14 +71,14 @@ enum StartupError {
         #[source]
         source: LoadError,
     },
-    #[error("could not start the animator")]
-    Animator(#[from] WriterBusy),
+    #[error("could not take over the motors")]
+    Motors(#[from] WriterBusy),
     #[error("could not install the Ctrl-C handler")]
     Signal(#[from] ctrlc::Error),
     #[error("could not start the network server")]
     Server(#[from] ServerError),
-    #[error("could not start the point-cloud subscriber")]
-    Cloud(#[from] cloud::StartError),
+    #[error("could not start the uplink from meerkat")]
+    Uplink(#[from] uplink::StartError),
 }
 
 fn main() -> ExitCode {
@@ -117,9 +119,13 @@ fn run() -> Result<(), StartupError> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let shared_state = state::SharedState::new();
-    // The current pose also lives in the ledger (`anim::pose().pin()`); `animator`
-    // is its only writer.
-    let mut animator = anim::Animator::new()?;
+    // The behavior layer takes over the motors (their only writer is `MotorControl`;
+    // the pose lives in the ledger as `anim::pose()`). It starts with one behavior: the
+    // loaded animation, looping on every animated joint, like smurfs' DesktopEntry.
+    // Without behaviors, drive the motors directly instead:
+    //     let mut animator = bot::anim::Animator::new()?;  // then animator.update(&clock)
+    let mut executive = BehaviorExecutive::new(MotorControl::claim()?);
+    start_default_behavior(&mut executive);
 
     let stop_flag = Arc::clone(&stop);
     ctrlc::set_handler(move || {
@@ -152,23 +158,39 @@ fn run() -> Result<(), StartupError> {
         .ok()
     });
     let cloud_source = match (cli.meerkat.as_deref(), discovery) {
-        (Some(host), _) => Some(cloud::Source::Fixed(endpoint(host, CLOUD_PORT))),
-        (None, Some(d)) => Some(cloud::Source::Discover(d)),
+        (Some(host), _) => Some(uplink::Source::Fixed(endpoint(host, CLOUD_PORT))),
+        (None, Some(d)) => Some(uplink::Source::Discover(d)),
         (None, None) => None,
     };
     match cloud_source {
-        Some(source) => drop(cloud::start(&stop, source)?), // runs until `stop`
-        None => eprintln!("warning: no point clouds: discovery is off and --meerkat isn't set"),
+        Some(source) => drop(uplink::start(&stop, source)?), // runs until `stop`
+        None => eprintln!(
+            "warning: no uplink (clouds, encoders): discovery is off and --meerkat isn't set"
+        ),
     }
 
     while !stop.load(Ordering::Relaxed) {
-        // One pose per clock tick, so pausing the clock (StopAnim) pauses the animation.
+        // One step per clock tick, so pausing the clock (StopAnim) pauses everything.
         let clock = *timer::clock().pin();
-        animator.update(&clock);
+        if executive.update(&clock).model_changed {
+            // LoadChar loaded another robot: its behaviors were aborted (joint ids
+            // changed), so start the default one again on the new robot.
+            start_default_behavior(&mut executive);
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
 
     drop(clock_timer); // stop and join the timer thread
     println!("Exited.");
     Ok(())
+}
+
+/// Loop the loaded animation on every animated joint; without one, joints hold idle.
+fn start_default_behavior(executive: &mut BehaviorExecutive) {
+    match AnimAction::all_joints() {
+        Some(anim) => {
+            executive.start(Behavior::of(anim.loop_forever()));
+        }
+        None => println!("No animation: joints hold their idle pose"),
+    }
 }

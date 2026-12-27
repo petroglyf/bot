@@ -3,9 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use bot::kits::remote::cloud::store;
 use bot::kits::remote::discovery::Discovery;
+use bot::kits::remote::protocol::Encoders;
 use bot::kits::remote::protocol::{endpoint, Cloud, CloudError, BYTES_PER_POINT};
+use bot::kits::remote::uplink::{store, store_encoders};
 use bot::kits::visualization::protocol::{decode, encode};
 use bot::ledger::{PointCloud, LEDGER};
 
@@ -97,4 +98,58 @@ fn discovery_finds_an_advertised_service() {
         std::thread::sleep(Duration::from_millis(50));
     }
     panic!("service not found within 5 s");
+}
+
+#[test]
+fn encoder_counts_are_converted_with_the_glb_settings() {
+    // The mini fixture: shoulder has range 4096, zero 180°, direction -1; spin has range
+    // 1024; extend (prismatic) and grip have no encoder.
+    let urdf = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tools/to_gltf/tests/fixtures/mini/robot.urdf");
+    let glb = to_gltf::urdf_to_glb::convert(&urdf, &to_gltf::urdf_to_glb::Options::default())
+        .unwrap()
+        .glb;
+    let path = std::env::temp_dir().join(format!("bot_remote_{}.glb", std::process::id()));
+    std::fs::write(&path, glb).unwrap();
+    bot::data_pool::load(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+
+    let (ids, joints) = bot::data_pool::with_state(|ch| {
+        let id = |name: &str| ch.joints.iter().position(|j| j.name == name).unwrap();
+        (
+            [id("shoulder"), id("spin"), id("extend"), id("grip")],
+            ch.joints.clone(),
+        )
+    })
+    .unwrap();
+    let mut counts = vec![None; joints.len()];
+    counts[ids[0]] = Some(3072); // 270° - 180° = 90°, reversed: -90°
+    counts[ids[1]] = Some(256); // a quarter turn: +90°
+    counts[ids[2]] = Some(100); // prismatic: not converted
+                                // grip: no reading at all
+
+    let mut writer = LEDGER
+        .measured
+        .writer()
+        .expect("single writer in this test binary");
+    let now = bot::timer::now_unix_us();
+    store_encoders(
+        &mut writer,
+        &Encoders {
+            seq: 5,
+            t_unix_us: now,
+            counts,
+        },
+        &joints,
+        now,
+    );
+
+    let m = LEDGER.measured.pin();
+    assert_eq!(m.seq, 5);
+    assert!((m.position(ids[0], now).to_degrees() + 90.0).abs() < 1e-9);
+    assert!((m.position(ids[1], now).to_degrees() - 90.0).abs() < 1e-9);
+    assert!(m.position(ids[2], now).is_nan(), "prismatic");
+    assert!(m.position(ids[3], now).is_nan(), "no reading");
+    let later = now + bot::ledger::MeasuredFrame::STALE_AFTER_US;
+    assert!(m.position(ids[0], later).is_nan(), "stale after 0.5 s");
 }

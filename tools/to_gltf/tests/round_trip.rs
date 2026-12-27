@@ -29,6 +29,25 @@ fn every_field_survives_the_round_trip() {
 }
 
 #[test]
+fn encoders_survive_the_round_trip_into_urdf_text() {
+    let original =
+        to_gltf::encoder::read_encoders(&std::fs::read_to_string(fixture()).unwrap()).unwrap();
+    assert_eq!(original.len(), 2, "shoulder and spin");
+    let glb = urdf_to_glb::convert(&fixture(), &urdf_to_glb::Options::default())
+        .unwrap()
+        .glb;
+    let back = glb_to_urdf::convert(&glb, &glb_to_urdf::Options::default()).unwrap();
+    assert_eq!(back.encoders, original);
+    // What `glb2urdf` writes: urdf-rs output plus the encoders, still a valid URDF.
+    let text = to_gltf::encoder::with_encoders(
+        &urdf_rs::write_to_string(&back.robot).unwrap(),
+        &back.encoders,
+    );
+    urdf_rs::read_from_string(&text).unwrap();
+    assert_eq!(to_gltf::encoder::read_encoders(&text).unwrap(), original);
+}
+
+#[test]
 fn exported_meshes_are_readable_stl() {
     let dir = std::env::temp_dir().join(format!("to_gltf_export_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

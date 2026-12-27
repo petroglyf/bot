@@ -92,6 +92,26 @@ pub struct Joint {
     /// `<calibration>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration: Option<Calibration>,
+    /// `<encoder>` (a `to_gltf` URDF extension): how to turn the motor encoder's raw
+    /// count into this joint's position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoder: Option<Encoder>,
+}
+
+/// A joint's motor encoder, from `<encoder range=".." zero_deg=".." direction=".."/>`.
+///
+/// The encoder counts within `range`, and the whole range is one turn (360°). The joint
+/// angle is `direction · wrap₁₈₀(count / range · 360 − zero_deg)` degrees.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Encoder {
+    /// Counts per full turn (360°).
+    pub range: f64,
+    /// Encoder angle, in degrees, at the joint's zero pose.
+    pub zero_deg: f64,
+    /// `1` if the encoder counts up as the joint turns positively about its axis, `-1`
+    /// if it counts down.
+    pub direction: i8,
 }
 
 /// URDF joint types.

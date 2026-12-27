@@ -16,3 +16,5 @@ serde_json  = { version = "1", features = ["preserve_order"] }
 schemars    = { version = "1", features = ["preserve_order"] }
 clap        = { version = "4", features = ["derive"] }
 thiserror   = "2"
+# Reads the `<encoder>` URDF extension (urdf-rs ignores unknown elements).
+roxmltree   = "0.20"

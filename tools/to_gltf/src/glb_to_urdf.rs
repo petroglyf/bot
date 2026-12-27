@@ -38,6 +38,9 @@ pub struct Output {
     /// The glTF node index of every link, by link name. A joint moves the node of its
     /// child link, so this is how a URDF joint is attached to the glTF scene.
     pub link_nodes: HashMap<String, usize>,
+    /// `<encoder>` settings by joint name. `urdf_rs::Robot` has no place for them; write
+    /// them back into URDF text with [`crate::encoder::with_encoders`].
+    pub encoders: HashMap<String, crate::ext::unstr::Encoder>,
     pub warnings: Vec<Warning>,
 }
 
@@ -63,6 +66,7 @@ pub fn convert(glb: &[u8], options: &Options) -> Result<Output, ConvertError> {
         warnings: Vec::new(),
         parents: parents(&json),
         link_nodes: HashMap::new(),
+        encoders: HashMap::new(),
     };
     reader.read()
 }
@@ -74,6 +78,7 @@ struct Reader<'a> {
     warnings: Vec<Warning>,
     parents: HashMap<usize, usize>,
     link_nodes: HashMap<String, usize>,
+    encoders: HashMap<String, unstr::Encoder>,
 }
 
 fn parents(json: &Value) -> HashMap<usize, usize> {
@@ -205,6 +210,7 @@ impl Reader<'_> {
         Ok(Output {
             robot,
             link_nodes: self.link_nodes,
+            encoders: self.encoders,
             warnings: self.warnings,
         })
     }
@@ -268,6 +274,9 @@ impl Reader<'_> {
             )?;
 
             let axis = self.pose(child_frame).rotation * Vector3::x();
+            if let Some(encoder) = data.encoder {
+                self.encoders.insert(name.clone(), encoder);
+            }
             robot.joints.push(urdf_rs::Joint {
                 name,
                 joint_type: joint_type(data.joint_type),

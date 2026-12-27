@@ -1,4 +1,4 @@
-//! The ledger: double-buffered, fixed-layout shared memory for parallel functions.
+//! The ledger: double-buffered, fixed-size shared memory for parallel functions.
 //!
 //! Each data element is an [`Entry`] holding one value of a [`Schema`] type in two
 //! same-sized buffers. Functions pin an entry's **front** buffer for reading
@@ -6,8 +6,7 @@
 //! writer ([`Entry::writer`]) that fills the **back** buffer. See [`entry`] for the
 //! swap protocol.
 //!
-//! Schemas are registered in [`schema`] and are shared with C++ through the generated
-//! `include/ledger.h` plus the RAII wrappers in `include/ledger.hpp`.
+//! Schemas are defined in [`schema`].
 //!
 //! The process-wide entries all live in one static, [`LEDGER`], declared in
 //! [`registry`]. Its size is a compile-time constant ([`LEDGER_BYTES`]), checked against
@@ -32,27 +31,27 @@
 //! #[derive(Clone, Copy)]
 //! #[repr(C)]
 //! struct NotFixed {
-//!     name: &'static str, // a pointer, so it is not `FromBytes`
+//!     name: &'static str, // a reference: all-zero bytes aren't a valid one
 //! }
 //!
 //! let _ = Entry::new(NotFixed { name: "x" });
 //! ```
 //!
 //! ```compile_fail
-//! use zerocopy::{FromBytes, Immutable, IntoBytes};
+//! use zerocopy::FromZeros;
 //!
-//! #[derive(FromBytes, IntoBytes, Immutable)]
-//! #[repr(C)]
+//! #[derive(FromZeros)]
 //! struct Growable {
-//!     items: Vec<f64>, // heap data cannot derive `FromBytes`
+//!     items: Vec<f64>, // heap data cannot derive `FromZeros`
 //! }
 //! ```
 
 pub mod entry;
-pub mod ffi;
 pub mod registry;
 pub mod schema;
 
-pub use entry::{Entry, EntryHeader, ReadGuard, Schema, WriteGuard, Writer, WriterBusy};
+pub use entry::{Entry, ReadGuard, Schema, WriteGuard, Writer, WriterBusy};
 pub use registry::{Ledger, BUDGET_BYTES, LEDGER, LEDGER_BYTES};
-pub use schema::{joint_kind, Clock, JointFrame, JointModel, JointSpec, PointCloud, Target};
+pub use schema::{
+    joint_kind, Clock, JointFrame, JointModel, JointSpec, MeasuredFrame, PointCloud, Target,
+};

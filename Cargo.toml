@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "tools/to_gltf", "meerkat"]
+members = [".", "tools/to_gltf", "meerkat", "xtask"]
 
 [package]
 name = "bot"
@@ -9,10 +9,9 @@ description = "SMURFS robotics animation/kinematics server"
 license = "MIT"
 
 # Rust sources live in `bot/` (next to the Python viewer in `bot/viz/`).
-# The library holds everything; `staticlib` lets C++ link against the ledger.
+# The library holds everything; the binaries, examples and tests are thin layers on it.
 [lib]
 path       = "bot/lib.rs"
-crate-type = ["rlib", "staticlib"]
 
 [[bin]]
 name = "bot"
@@ -43,5 +42,3 @@ mdns-sd = "0.22.0"
 serde_bytes = "0.11.19"
 gethostname = "1.1.0"
 
-[build-dependencies]
-cbindgen = "0.29"

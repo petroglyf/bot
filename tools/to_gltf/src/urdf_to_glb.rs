@@ -69,6 +69,7 @@ pub fn convert(path: &Path, options: &Options) -> Result<Output, ConvertError> {
 pub fn convert_str(text: &str, base: &Path, options: &Options) -> Result<Output, ConvertError> {
     let robot = urdf_rs::read_from_string(text)?;
     let mut builder = Builder::new(&robot, base.to_path_buf(), options);
+    builder.encoders = crate::encoder::read_encoders(text)?;
     for element in ["gazebo", "transmission"] {
         let count = text.matches(&format!("<{element}")).count();
         if count > 0 {
@@ -97,6 +98,8 @@ struct Builder<'a> {
     base: PathBuf,
     options: &'a Options,
     warnings: Vec<Warning>,
+    /// `<encoder>` settings by joint name (a URDF extension `urdf-rs` doesn't read).
+    encoders: HashMap<String, unstr::Encoder>,
 
     nodes: Vec<NodeOut>,
     meshes: Vec<Value>,
@@ -122,6 +125,7 @@ impl<'a> Builder<'a> {
             base,
             options,
             warnings: Vec::new(),
+            encoders: HashMap::new(),
             nodes: Vec::new(),
             meshes: Vec::new(),
             accessors: Vec::new(),
@@ -248,7 +252,10 @@ impl<'a> Builder<'a> {
                     }),
                     ..khr::NodePhysics::default()
                 },
-                robotics: Some(unstr::Node::Joint(joint_extension(joint))),
+                robotics: Some(unstr::Node::Joint(unstr::Joint {
+                    encoder: self.encoders.get(&joint.name).copied(),
+                    ..joint_extension(joint)
+                })),
                 ..NodeOut::default()
             });
             self.nodes[node].children.push(frame);
@@ -808,6 +815,7 @@ fn joint_extension(joint: &urdf_rs::Joint) -> unstr::Joint {
             rising: c.rising,
             falling: c.falling,
         }),
+        encoder: None,
     }
 }
 

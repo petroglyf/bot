@@ -12,7 +12,7 @@
 //! [`LEDGER`] is a plain `static` of all-zero bytes. That means:
 //!
 //! - no lazy initialization: it is ready before `main` runs;
-//! - it never moves, so C++ handles to its entries stay valid for the whole process;
+//! - it never moves, so `&'static` references to its entries are always valid;
 //! - it goes in the executable's zero-fill section (`.bss` / `__bss`), so even a
 //!   multi-gigabyte ledger adds nothing to the file on disk. The OS reserves the
 //!   address space at load time and backs pages with RAM as they are first written.
@@ -27,7 +27,7 @@
 use std::mem::size_of;
 
 use super::entry::Entry;
-use super::schema::{Clock, JointFrame, JointModel, PointCloud};
+use super::schema::{Clock, JointFrame, JointModel, MeasuredFrame, PointCloud, Target};
 
 /// Most memory the ledger may use: 16 GiB. Going over it is a compile error.
 pub const BUDGET_BYTES: u64 = 16 << 30;
@@ -89,8 +89,16 @@ ledger! {
     /// The loaded robot's joints (kind, axis, limits), written by [`crate::data_pool`]
     /// on every load.
     model: JointModel,
-    /// The latest point cloud from `meerkat`, written by [`crate::kits::remote::cloud`].
+    /// Measured joint positions from the motor encoders (via `meerkat`), written by
+    /// [`crate::kits::remote::uplink`].
+    measured: MeasuredFrame,
+    /// The latest point cloud from `meerkat`, written by [`crate::kits::remote::uplink`].
     cloud: PointCloud,
+    /// Reserved: where the robot should look. Nothing writes it yet (the `LookAt` RPC
+    /// still stores into `state::SharedState`).
+    look_at: Target,
+    /// Reserved: where the robot should point. Nothing writes it yet.
+    point_at: Target,
 }
 
 /// Exact size of the ledger in bytes, padding between entries included.

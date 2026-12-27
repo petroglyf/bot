@@ -3,7 +3,6 @@
 .cache/
 build/
 html/
-/include/ledger.h
 *.pyc
 __pycache__/
 .venv/

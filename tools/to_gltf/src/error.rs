@@ -34,6 +34,12 @@ pub enum ConvertError {
     /// The glb could not be parsed.
     #[error("could not parse the glb")]
     Gltf(#[from] gltf::Error),
+    /// The URDF's XML could not be read for `<encoder>` elements.
+    #[error("could not read the URDF XML")]
+    Xml(#[from] roxmltree::Error),
+    /// An `<encoder>` element is invalid.
+    #[error("joint '{joint}' has an invalid <encoder>: {reason}")]
+    BadEncoder { joint: String, reason: String },
     /// The glb is not a robot written by this tool.
     #[error("the glb has no {} document extension", crate::ext::unstr::NAME)]
     NotARobot,

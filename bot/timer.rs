@@ -26,14 +26,13 @@
 //!   suspended), missed ticks are skipped rather than replayed in a burst, so `elapsed_us`
 //!   can lag wall-clock time.
 //!
-//! C++ reads the same entry through `ledger_timer_clock()` and `ledger::ReadGuard<Clock>`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::ledger::{Clock, Entry, EntryHeader, Writer, WriterBusy, LEDGER};
+use crate::ledger::{Clock, Entry, Writer, WriterBusy, LEDGER};
 
 /// Tick rate of the global timer.
 pub const TICK_HZ: u64 = 30;
@@ -42,16 +41,19 @@ pub const TICK_HZ: u64 = 30;
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICK_HZ);
 
 /// The global clock entry (`LEDGER.clock`). Pin it to read the current time from
-/// anywhere. It lives in the static ledger, so its C++ handle is valid forever.
+/// anywhere.
 #[must_use]
 pub fn clock() -> &'static Entry<Clock> {
     &LEDGER.clock
 }
 
-/// The global clock as a C++ handle (`EntryHeader*`). Valid for the whole process.
-#[no_mangle]
-pub extern "C" fn ledger_timer_clock() -> *mut EntryHeader {
-    clock().as_handle()
+/// The wall clock, µs since the Unix epoch (saturating). For stamping data that
+/// crosses machines; robot time is [`clock`].
+#[must_use]
+pub fn now_unix_us() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
 }
 
 /// Control for the running timer thread. Dropping it stops and joins the thread.

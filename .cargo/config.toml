@@ -1,0 +1,5 @@
+[alias]
+# Repo chores that Cargo can't do itself (see xtask/src/main.rs):
+#   cargo xtask clean            cargo clean + Python caches
+#   cargo xtask fetch [--force]  download files such as nao.glb
+xtask = "run --quiet --package xtask --"

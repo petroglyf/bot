@@ -1,8 +1,5 @@
 //! Perception schemas: points and targets in the world.
 
-// cbindgen copies array lengths into C++ verbatim, so they stay plain literals.
-#![allow(clippy::unreadable_literal)]
-
 use zerocopy::{FromBytes, FromZeros, Immutable, IntoBytes, KnownLayout};
 
 /// A 3-D target point, such as a look-at or point-at location.
@@ -33,14 +30,15 @@ pub struct PointCloud {
     /// The sensor kept every `stride`-th pixel in each direction.
     pub stride: u64,
     /// `x, y, z` per point, in millimetres; only the first `3 * count` are meaningful.
-    /// (A literal length, `3 * PointCloud::CAPACITY`, because cbindgen can't evaluate
-    /// constants.)
-    pub xyz_mm: [i16; 3145728],
+    pub xyz_mm: [i16; 3 * MAX_POINTS],
 }
 
+/// Most points a cloud holds: the Azure Kinect's largest depth mode, 1024 × 1024.
+pub const MAX_POINTS: usize = 1024 * 1024;
+
 impl PointCloud {
-    /// Most points a cloud holds: the Azure Kinect's largest depth mode, 1024 × 1024.
-    pub const CAPACITY: usize = 1024 * 1024;
+    /// [`MAX_POINTS`].
+    pub const CAPACITY: usize = MAX_POINTS;
 
     /// The valid coordinates: `xyz_mm[..3 * count]`.
     #[must_use]
@@ -49,8 +47,6 @@ impl PointCloud {
         &self.xyz_mm[..3 * count]
     }
 }
-
-const _: () = assert!(size_of::<[i16; 3145728]>() == 3 * PointCloud::CAPACITY * size_of::<i16>());
 
 impl Default for PointCloud {
     fn default() -> Self {

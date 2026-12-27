@@ -81,13 +81,27 @@ pub struct LoadedMesh {
     pub color: Option<[f32; 4]>,
 }
 
-/// Load an STL, COLLADA or OBJ file. COLLADA `<unit>` scaling is applied by
-/// `mesh-loader`; its `<up_axis>` is not (meshes are assumed Z-up, as in ROS).
+/// Load an STL, COLLADA or OBJ file.
+///
+/// COLLADA goes through [`crate::collada`], which evaluates units, node transforms and
+/// instanced nodes (`mesh-loader` doesn't); STL and OBJ go through `mesh-loader`.
 ///
 /// # Errors
 ///
 /// [`ConvertError::Mesh`] if the file can't be parsed.
 pub fn load(path: &Path) -> Result<LoadedMesh, ConvertError> {
+    let is_collada = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dae"));
+    if is_collada {
+        let failed = |source: std::io::Error| ConvertError::Mesh {
+            path: path.to_path_buf(),
+            source,
+        };
+        let text = std::fs::read_to_string(path).map_err(failed)?;
+        return crate::collada::load(&text)
+            .map_err(|e| failed(std::io::Error::new(std::io::ErrorKind::InvalidData, e)));
+    }
     let scene = mesh_loader::Loader::default()
         .merge_meshes(true)
         .load(path)

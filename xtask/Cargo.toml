@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+description = "Repo chores: `cargo xtask clean` and `cargo xtask fetch` (see .cargo/config.toml)"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Checksums for downloaded files. Downloads themselves use the system `curl`.
+sha2 = "0.10"
